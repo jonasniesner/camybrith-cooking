@@ -369,7 +369,7 @@ class CookScreen(a: MainActivity, private val recipe: Recipe, startStep: Int) : 
         if (violations.isNotEmpty()) {
             panelInfo = tr("Réglage refusé par la sécurité : %s. Utilisez la cuisson manuelle.", violations.first().message)
         }
-        if (step.needsReview && index !in reviewed && violations.isEmpty()) {
+        if (awaitsReview(index) && violations.isEmpty()) {
             val rb = Ui.button(c, tr("J'ai vérifié ce réglage"), Ui.Style.GHOST, Icon.Kind.CHECK, height = 50, textSize = 16f) {
                 reviewed += index
                 buildPanel(compact)
@@ -399,9 +399,13 @@ class CookScreen(a: MainActivity, private val recipe: Recipe, startStep: Int) : 
             panel.addView(adjust, Ui.lp(Ui.MATCH, Ui.WRAP))
         }
         if (!compact) addWeighLink()
-        val blocked = violations.isNotEmpty() || (step.needsReview && index !in reviewed)
+        val blocked = violations.isNotEmpty() || awaitsReview(index)
         Ui.setButtonEnabled(startBtn, !blocked)
     }
+
+    /** Réglage importé encore à confirmer (sauf si l'utilisateur a choisi de s'en passer). */
+    private fun awaitsReview(i: Int): Boolean =
+        recipe.steps[i].needsReview && i !in reviewed && !a.prefs.skipImportReview
 
     /** « Peser un ingrédient » : n'importe quel ingrédient pesable de la recette, sans quitter l'étape. */
     private fun addWeighLink() {

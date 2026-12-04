@@ -124,6 +124,16 @@ class Prefs(context: Context) {
             p.edit().putBoolean("chainSteps", v).commit()
         }
 
+    /**
+     * Recettes : ne pas demander « J'ai vérifié ce réglage » pour les réglages importés. Les limites
+     * de sécurité (violations) bloquent toujours un réglage refusé.
+     */
+    var skipImportReview: Boolean
+        get() = p.getBoolean("skipImportReview", false)
+        set(v) {
+            p.edit().putBoolean("skipImportReview", v).commit()
+        }
+
     var sound: Boolean
         get() = p.getBoolean("sound", true)
         set(v) {

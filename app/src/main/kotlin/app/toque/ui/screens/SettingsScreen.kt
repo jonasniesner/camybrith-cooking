@@ -205,6 +205,9 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
         safety.addView(toggle(tr("Enchaîner les étapes machine des recettes"), a.prefs.chainSteps) { a.prefs.chainSteps = it }, Ui.lp(t = 10))
         safety.addView(Ui.text(c, tr("Les réglages qui se suivent sans geste à faire entre eux partent ensemble d'un seul appui sur Lancer : la lame passe directement à la vitesse et à la température suivantes."),
             15f, Ui.TEXT3).apply { setLineSpacing(0f, 1.1f) }, Ui.lp(t = 6))
+        safety.addView(toggle(tr("Lancer les réglages importés sans confirmation"), a.prefs.skipImportReview) { a.prefs.skipImportReview = it }, Ui.lp(t = 10))
+        safety.addView(Ui.text(c, tr("Les réglages venus des recettes Lidl ou importées démarrent sans « J'ai vérifié ce réglage ». Un réglage que la sécurité refuse reste bloqué."),
+            15f, Ui.TEXT3).apply { setLineSpacing(0f, 1.1f) }, Ui.lp(t = 6))
 
         // ---- Date et heure
         val time = section(tr("Date et heure"), Icon.Kind.CLOCK)
