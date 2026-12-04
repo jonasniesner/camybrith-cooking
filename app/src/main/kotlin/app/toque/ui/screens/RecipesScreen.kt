@@ -24,6 +24,7 @@ import app.toque.core.i18n.I18n
 import app.toque.core.i18n.tr
 import app.toque.core.recipes.Cookidoo
 import app.toque.core.recipes.RecipeFilter
+import app.toque.core.recipes.RecipeSource
 import app.toque.core.recipes.SearchIndex
 import app.toque.ui.Icon
 import app.toque.ui.ImageLoader
@@ -36,24 +37,29 @@ import app.toque.ui.tap
 import java.util.concurrent.Executors
 
 /**
- * Catalogue des recettes Lidl : recherche instantanée tolérante (accents, pluriels, fautes de
- * frappe), filtres, et recherche par ingrédients (séparés par des virgules).
+ * Toutes les recettes : catalogue Lidl et recettes personnelles (identifiants « tm- » : écrites,
+ * collées ou importées par lien dans l'éditeur, ou converties depuis des fichiers Thermomix).
+ * Recherche instantanée tolérante (accents, pluriels, fautes de frappe), filtres, et recherche par
+ * ingrédients (séparés par des virgules).
  */
 class RecipesScreen(
     a: MainActivity,
     private var focusSearch: Boolean = false,
     favorites: Boolean = false,
-    /** Onglet des recettes Thermomix converties ; sinon, catalogue Lidl seul. */
-    private val thermomix: Boolean = false,
 ) : Screen(a) {
-    override val title = when {
-        thermomix -> tr("Recettes Thermomix")
-        favorites -> tr("Favoris")
-        else -> tr("Recettes")
-    }
-    override val section = if (thermomix) Section.THERMOMIX else Section.RECIPES
+    override val title = if (favorites) tr("Favoris") else tr("Recettes")
+    override val section = Section.RECIPES
 
-    private val base = if (thermomix) RecipeFilter(idPrefix = Cookidoo.ID_PREFIX) else RecipeFilter(excludePrefix = Cookidoo.ID_PREFIX)
+    /** Provenance des recettes affichées ; [ALL] tant qu'aucune puce de provenance n'est choisie. */
+    private enum class Origin(val filter: RecipeFilter) {
+        ALL(RecipeFilter()),
+        LIDL(RecipeFilter(excludePrefix = Cookidoo.ID_PREFIX)),
+        OWN(RecipeFilter(idPrefix = Cookidoo.ID_PREFIX, source = RecipeSource.USER)),
+        FILES(RecipeFilter(idPrefix = Cookidoo.ID_PREFIX, source = RecipeSource.IMPORTED)),
+    }
+
+    private var origin = Origin.ALL
+    private val base get() = origin.filter
     private var filter = base.copy(favoritesOnly = favorites)
     private var query = ""
     private var results: List<SearchIndex.Hit> = emptyList()
@@ -174,15 +180,33 @@ class RecipesScreen(
         fun chip(label: String, selected: Boolean, f: RecipeFilter, icon: Icon.Kind? = null) {
             chips.addView(Ui.toggleChip(c, label, selected, icon) { filter = f; buildChips(); search() }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 9))
         }
-        chip(tr("Toutes"), filter == base, base)
-        if (thermomix) {
-            // Recettes écrites, collées ou importées par lien dans l'éditeur, ou venues de fichiers Thermomix.
-            chip(tr("Éditeur"), filter.source == app.toque.core.recipes.RecipeSource.USER, base.copy(source = app.toque.core.recipes.RecipeSource.USER), Icon.Kind.BOOK)
-            chip(tr("Fichiers Thermomix"), filter.source == app.toque.core.recipes.RecipeSource.IMPORTED, base.copy(source = app.toque.core.recipes.RecipeSource.IMPORTED))
+        // Provenance, seulement quand il y a des recettes personnelles : une puce choisie se retouche
+        // pour revenir à toutes les provenances. Les autres filtres sont gardés au changement.
+        val index = a.app.recipes.index
+        val present = Origin.values().filter { it != Origin.ALL && index.any(it.filter) }
+        if (origin != Origin.ALL && origin !in present) setOrigin(Origin.ALL, rebuild = false)
+        if (present.any { it != Origin.LIDL }) {
+            fun source(o: Origin, label: String, icon: Icon.Kind?) {
+                if (o !in present) return
+                chips.addView(Ui.toggleChip(c, label, origin == o, icon) { setOrigin(if (origin == o) Origin.ALL else o) }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 9))
+            }
+            source(Origin.LIDL, tr("Lidl"), null)
+            source(Origin.OWN, tr("Mes recettes"), Icon.Kind.BOOK)
+            source(Origin.FILES, tr("Fichiers Thermomix"), Icon.Kind.HAT)
+            chips.addView(View(c).apply { setBackgroundColor(Ui.STROKE) }, Ui.lp(Ui.u(2), Ui.u(30), r = 9).apply { gravity = Gravity.CENTER_VERTICAL })
         }
+        chip(tr("Toutes"), filter == base, base)
         chip(tr("Favoris"), filter.favoritesOnly, base.copy(favoritesOnly = true), Icon.Kind.STAR)
         chip(tr("30 min max"), filter.maxMinutes == 30, base.copy(maxMinutes = 30), Icon.Kind.CLOCK)
         for (cat in a.app.recipes.index.categories(base).take(30)) chip(cat, filter.category == cat, base.copy(category = cat))
+    }
+
+    /** Change de provenance en gardant favoris, durée et catégorie. */
+    private fun setOrigin(o: Origin, rebuild: Boolean = true) {
+        val keep = filter
+        origin = o
+        filter = base.copy(favoritesOnly = keep.favoritesOnly, maxMinutes = keep.maxMinutes, category = keep.category)
+        if (rebuild) { buildChips(); search() }
     }
 
     private fun search() {

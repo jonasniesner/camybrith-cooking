@@ -416,7 +416,6 @@ class MainActivity : Activity() {
             when (section) {
                 Section.HOME -> HomeScreen(this)
                 Section.RECIPES -> RecipesScreen(this)
-                Section.THERMOMIX -> RecipesScreen(this, thermomix = true)
                 Section.MANUAL -> ManualScreen(this)
                 Section.PROGRAMS -> ProgramsScreen(this)
                 Section.SCALE -> ScaleScreen(this)

@@ -30,7 +30,6 @@ import app.toque.core.machine.TemperatureTable
 enum class Section(val icon: Icon.Kind, private val fr: String, private val menuKey: String? = null) {
     HOME(Icon.Kind.HOME, trKey("Accueil")),
     RECIPES(Icon.Kind.BOOK, trKey("Recettes")),
-    THERMOMIX(Icon.Kind.HAT, trKey("Thermomix")),
     MANUAL(Icon.Kind.POT, trKey("Cuisson"), trKey("Cuisson (menu)")),
     PROGRAMS(Icon.Kind.GRID, trKey("Programmes")),
     SCALE(Icon.Kind.SCALE, trKey("Balance")),

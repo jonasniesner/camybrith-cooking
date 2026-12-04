@@ -242,6 +242,9 @@ class SearchIndex private constructor(
         return c
     }
 
+    /** Au moins une recette passe [f]. */
+    fun any(f: RecipeFilter): Boolean = entries.any { accepts(it, f) }
+
     private fun accepts(e: Entry, f: RecipeFilter): Boolean {
         if (f.category.isNotEmpty() && e.category != f.category) return false
         if (f.favoritesOnly && !e.favorite) return false
