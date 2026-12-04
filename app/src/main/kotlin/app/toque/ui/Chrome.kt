@@ -34,6 +34,7 @@ enum class Section(val icon: Icon.Kind, private val fr: String, private val menu
     MANUAL(Icon.Kind.POT, trKey("Cuisson"), trKey("Cuisson (menu)")),
     PROGRAMS(Icon.Kind.GRID, trKey("Programmes")),
     SCALE(Icon.Kind.SCALE, trKey("Balance")),
+    TIMERS(Icon.Kind.TIMER, trKey("Minuteurs"), trKey("Minuteurs (menu)")),
     SETTINGS(Icon.Kind.SLIDERS, trKey("Réglages"));
 
     val label: String get() = menuKey?.let { I18n.current.texts[it] } ?: tr(fr)
@@ -88,7 +89,7 @@ class NavRail(private val a: MainActivity) : LinearLayout(a) {
             if (s == Section.SETTINGS) addView(View(a), LayoutParams(1, 0, 1f))
             val item = item(s)
             items[s] = item
-            // Sept entrées dans 600 unités de haut : 60 + 3 chacune.
+            // Huit entrées de 60 + 3 sous la marque, dans 600 unités de haut.
             addView(item, LayoutParams(Ui.u(74), Ui.u(60)).apply { topMargin = Ui.u(3) })
         }
     }
@@ -119,6 +120,9 @@ class NavRail(private val a: MainActivity) : LinearLayout(a) {
 
 /** Pastilles d'état du robot et heure, en haut à droite (et dans l'en-tête de l'accueil). */
 class StatusPills(private val a: MainActivity, showClock: Boolean = true) : LinearLayout(a) {
+    /** Minuteurs de cuisine en cours : le plus proche de la fin ; un appui ouvre leur écran. */
+    private val timer = Ui.chip(a, "", Icon.Kind.TIMER, Ui.COOL, Ui.COOL_SOFT)
+    private var unsubTimers: (() -> Unit)? = null
     private val lid = Ui.chip(a, tr("Couvercle ouvert"), Icon.Kind.LID, Ui.WARN, Ui.WARN_SOFT)
     private val temp = Ui.chip(a, "", Icon.Kind.THERMO, Ui.TEXT2)
     private val link = Ui.chip(a, "", null, Ui.TEXT)
@@ -137,6 +141,11 @@ class StatusPills(private val a: MainActivity, showClock: Boolean = true) : Line
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
+        timer.isClickable = true
+        timer.contentDescription = tr("Minuteurs")
+        timer.tap { a.openTimers() }
+        timer.visibility = GONE
+        addView(timer, Ui.lp(Ui.WRAP, Ui.WRAP, r = 8))
         addView(lid, Ui.lp(Ui.WRAP, Ui.WRAP, r = 8))
         addView(temp, Ui.lp(Ui.WRAP, Ui.WRAP, r = 8))
         link.addView(dot, 0, LayoutParams(Ui.u(9), Ui.u(9)).apply { rightMargin = Ui.u(7) })
@@ -163,11 +172,33 @@ class StatusPills(private val a: MainActivity, showClock: Boolean = true) : Line
         super.onAttachedToWindow()
         handler.removeCallbacks(tick)
         tick.run()
+        unsubTimers?.invoke()
+        unsubTimers = Timers.listen { updateTimer() }
+        updateTimer()
     }
 
     override fun onDetachedFromWindow() {
         handler.removeCallbacks(tick)
+        unsubTimers?.invoke()
+        unsubTimers = null
         super.onDetachedFromWindow()
+    }
+
+    private fun updateTimer() {
+        val set = Timers.set
+        val next = set.next()
+        if (next == null) {
+            timer.visibility = GONE
+            return
+        }
+        timer.visibility = VISIBLE
+        val ringing = next.state == app.toque.core.timer.KitchenTimers.State.RINGING
+        val more = set.active.size - 1
+        Ui.chipText(timer).text = (if (ringing) tr("Terminé") else Ui.clock(next.remainingMs(set.now))) + if (more > 0) "  +$more" else ""
+        val col = if (ringing) Ui.WARN else if (next.state == app.toque.core.timer.KitchenTimers.State.PAUSED) Ui.TEXT2 else Ui.COOL
+        Ui.chipText(timer).setTextColor(col)
+        Ui.chipIcon(timer)?.color = col
+        timer.background = Ui.pressable(Ui.round(if (ringing) Ui.WARN_SOFT else Ui.COOL_SOFT, 40f), 40f)
     }
 
     fun update(s: Snapshot) {

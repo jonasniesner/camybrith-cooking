@@ -218,6 +218,8 @@ class HomeScreen(a: MainActivity) : Screen(a) {
             Ui.ACCENT, Ui.ACCENT_SOFT) { a.open(Section.PROGRAMS) },
             LinearLayout.LayoutParams(0, Ui.MATCH, 1f).apply { rightMargin = gap })
         shortcuts.addView(quick(Icon.Kind.SCALE, tr("Balance"), tr("Peser au gramme"), Ui.COOL, Ui.COOL_SOFT) { a.open(Section.SCALE) },
+            LinearLayout.LayoutParams(0, Ui.MATCH, 1f).apply { rightMargin = gap })
+        shortcuts.addView(quick(Icon.Kind.TIMER, tr("Minuteurs"), tr("Plusieurs à la fois"), Ui.COOL, Ui.COOL_SOFT) { a.open(Section.TIMERS) },
             LinearLayout.LayoutParams(0, Ui.MATCH, 1f))
 
         // Favoris, sinon les recettes les mieux notées

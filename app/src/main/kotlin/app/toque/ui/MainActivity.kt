@@ -41,6 +41,7 @@ import app.toque.ui.screens.ProgramsScreen
 import app.toque.ui.screens.RecipesScreen
 import app.toque.ui.screens.ScaleScreen
 import app.toque.ui.screens.SettingsScreen
+import app.toque.ui.screens.TimerScreen
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -74,7 +75,7 @@ class MainActivity : Activity() {
         override fun run() {
             val min = prefs.screenSleepMin
             val s = snapshot
-            val keepAwake = s.busy || s.faultCode.isNotEmpty() || s.turboActive
+            val keepAwake = s.busy || s.faultCode.isNotEmpty() || s.turboActive || Timers.set.ringing.isNotEmpty()
             if (keepAwake) lastActivityMs = System.currentTimeMillis()
             if (!sleeping && min > 0 && System.currentTimeMillis() - lastActivityMs >= min * 60_000L) sleepScreen()
             main.postDelayed(this, 10_000)
@@ -233,6 +234,8 @@ class MainActivity : Activity() {
             } else splash.start()
         }
 
+        Timers.onFinished = timerHook
+        if (Timers.set.ringing.isNotEmpty()) main.post { onTimersFinished(Timers.set.ringing) }
         app.machine.connect()
         // Le pilote moteur est une appli à part : prévenir s'il manque ou n'est pas de la même version.
         main.postDelayed({
@@ -376,6 +379,8 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         if (preparing) { super.onDestroy(); return }
         Ui.tapSound = {}
+        if (Timers.onFinished === timerHook) Timers.onFinished = null
+        main.removeCallbacks(ringLoop)
         sounds.release()
         super.onDestroy()
     }
@@ -415,6 +420,7 @@ class MainActivity : Activity() {
                 Section.MANUAL -> ManualScreen(this)
                 Section.PROGRAMS -> ProgramsScreen(this)
                 Section.SCALE -> ScaleScreen(this)
+                Section.TIMERS -> TimerScreen(this)
                 Section.SETTINGS -> SettingsScreen(this)
             }
         }
@@ -471,7 +477,7 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         if (preparing) return
         if (overlay.visibility == View.VISIBLE) {
-            closeOverlay()
+            if (Timers.set.ringing.isNotEmpty()) stopRinging() else closeOverlay()
             return
         }
         back()
@@ -486,6 +492,11 @@ class MainActivity : Activity() {
             return true
         }
         noteActivity()
+        // Un minuteur sonne : l'appui sur la molette l'arrête, où que l'on soit.
+        if (Timers.set.ringing.isNotEmpty() && event.action == KeyEvent.ACTION_DOWN && isKnobPress(event.keyCode)) {
+            stopRinging()
+            return true
+        }
         knobListener?.let { l ->
             if (event.action == KeyEvent.ACTION_DOWN) l(event)
             return true
@@ -494,9 +505,7 @@ class MainActivity : Activity() {
             val k = event.keyCode
             val left = prefs.knobLeft.let { if (it >= 0) it == k else k == KeyEvent.KEYCODE_DPAD_LEFT }
             val right = prefs.knobRight.let { if (it >= 0) it == k else k == KeyEvent.KEYCODE_DPAD_RIGHT }
-            val press = prefs.knobPress.let {
-                if (it >= 0) it == k else k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER
-            }
+            val press = isKnobPress(k)
             val s = current
             if (s != null && currentFocus !is android.widget.EditText) {
                 if (left || right) {
@@ -529,6 +538,68 @@ class MainActivity : Activity() {
             }
         }
         return super.dispatchGenericMotionEvent(event)
+    }
+
+    private fun isKnobPress(k: Int): Boolean = prefs.knobPress.let {
+        if (it >= 0) it == k else k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER
+    }
+
+    // ------------------------------------------------------------------ minuteurs de cuisine
+
+    /**
+     * Ouvre l'écran des minuteurs par-dessus l'écran courant (pastille du haut, sonnerie) : le retour
+     * ramène où l'on était, une recette guidée par exemple. La barre de navigation, elle, ouvre la partie.
+     */
+    fun openTimers() {
+        if (current is TimerScreen) return
+        closeOverlay()
+        push(TimerScreen(this))
+    }
+
+    private val timerHook: (List<app.toque.core.timer.KitchenTimers.Timer>) -> Unit = { done -> onTimersFinished(done) }
+    private var ringCount = 0
+    /** Sonnerie répétée tant qu'un minuteur sonne, au plus [RING_MAX] fois (l'écran reste affiché). */
+    private val ringLoop = object : Runnable {
+        override fun run() {
+            main.removeCallbacks(this)
+            if (Timers.set.ringing.isEmpty() || ringCount >= RING_MAX) return
+            ringCount++
+            sound(Sounds.Kind.END)
+            main.postDelayed(this, RING_EVERY_MS)
+        }
+    }
+
+    private fun onTimersFinished(done: List<app.toque.core.timer.KitchenTimers.Timer>) {
+        wakeScreen("minuteur")
+        app.log.write("minuteur", done.joinToString { "n°${it.number} (${Ui.duration((it.durationMs / 1000).toInt())})" } + " terminé")
+        ringCount = 0
+        ringLoop.run()
+        val ringing = Timers.set.ringing
+        val card = Ui.vertical(this)
+        card.background = Ui.round(Ui.SURFACE, 26f)
+        card.setPadding(Ui.u(28), Ui.u(24), Ui.u(28), Ui.u(22))
+        val head = Ui.horizontal(this)
+        head.addView(Ui.badge(this, Icon.Kind.TIMER, Ui.WARN, Ui.WARN_SOFT, 44),
+            LinearLayout.LayoutParams(Ui.u(44), Ui.u(44)).apply { rightMargin = Ui.u(14) })
+        head.addView(Ui.title(this, if (ringing.size > 1) tr("Minuteurs terminés") else tr("Minuteur terminé"), 25f),
+            LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+        card.addView(head)
+        val names = ringing.joinToString("\n") { tr("Minuteur %d", it.number) + " · " + Ui.duration((it.durationMs / 1000).toInt()) }
+        card.addView(Ui.text(this, names, 19f, Ui.TEXT, Ui.MEDIUM).apply { setLineSpacing(0f, 1.25f) }, Ui.lp(t = 14, b = 22))
+        val row = Ui.horizontal(this, Gravity.END or Gravity.CENTER_VERTICAL)
+        if (current !is TimerScreen) row.addView(Ui.button(this, tr("Minuteurs"), Ui.Style.GHOST, height = 56) { stopRinging(); openTimers() })
+        row.addView(Ui.spacer(this, w = 12))
+        row.addView(Ui.button(this, tr("Arrêter"), Ui.Style.PRIMARY, Icon.Kind.CHECK, height = 56, textSize = 19f) { stopRinging() })
+        card.addView(row)
+        showOverlay(card, 560, dismissOnScrim = false)
+    }
+
+    /** Arrête la sonnerie : les minuteurs finis reviennent à leur durée, prêts à resservir. */
+    fun stopRinging() {
+        main.removeCallbacks(ringLoop)
+        Timers.set.silence()
+        Timers.changed()
+        closeOverlay()
     }
 
     // ------------------------------------------------------------------ évènements machine
@@ -840,6 +911,10 @@ class MainActivity : Activity() {
 
         /** Variation de poids qui compte comme une pesée pour la veille de l'écran. */
         private const val WAKE_WEIGHT_G = 30
+
+        /** Sonnerie d'un minuteur : un son toutes les 3 s, pendant 2 minutes au plus. */
+        private const val RING_EVERY_MS = 3_000L
+        private const val RING_MAX = 40
 
         /** Évènements qui ne rallument pas l'écran : rien à regarder. */
         private val QUIET_EVENTS = setOf(EventType.LINK_CHANGED, EventType.FAULT_CLEARED, EventType.PHASE_CHANGED)
