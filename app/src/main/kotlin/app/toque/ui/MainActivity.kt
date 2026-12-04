@@ -38,6 +38,7 @@ import app.toque.update.Updater
 import app.toque.ui.screens.HomeScreen
 import app.toque.ui.screens.ManualScreen
 import app.toque.ui.screens.ProgramsScreen
+import app.toque.ui.screens.StockScreen
 import app.toque.ui.screens.RecipesScreen
 import app.toque.ui.screens.ScaleScreen
 import app.toque.ui.screens.SettingsScreen
@@ -287,7 +288,10 @@ class MainActivity : Activity() {
     }
 
     /** Applique le thème choisi : l'interface est reconstruite, on revient aux réglages. */
-    fun applyTheme() {
+    fun applyTheme() = rebuildFromSettings()
+
+    /** Reconstruit l'interface (thème, entrées de la barre de navigation) et revient aux réglages. */
+    fun rebuildFromSettings() {
         reopenSection = Section.SETTINGS
         recreate()
     }
@@ -420,6 +424,7 @@ class MainActivity : Activity() {
                 Section.PROGRAMS -> ProgramsScreen(this)
                 Section.SCALE -> ScaleScreen(this)
                 Section.TIMERS -> TimerScreen(this)
+                Section.STOCK -> StockScreen(this)
                 Section.SETTINGS -> SettingsScreen(this)
             }
         }

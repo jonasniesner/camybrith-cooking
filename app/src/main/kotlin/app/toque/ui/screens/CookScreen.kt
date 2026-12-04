@@ -45,6 +45,10 @@ class CookScreen(a: MainActivity, private val recipe: Recipe, startStep: Int) : 
         get() = if (recipe.steps.isEmpty()) "" else tr("Étape %d sur %d", index + 1, recipe.steps.size)
     private var index = startStep.coerceIn(0, maxOf(0, recipe.steps.size - 1))
     private val reviewed = HashSet<Int>()
+    /** Pesées faites pendant la recette (ingrédient → grammes), envoyées à Kitchen OS à la fin. */
+    private val weighed = LinkedHashMap<String, Int>()
+    /** Premier lancement d'un programme de la recette (durée envoyée à Kitchen OS). */
+    private var firstLaunchMs = 0L
     private val done = HashSet<Int>()
     private var launchedStep = -1
     /** Étapes couvertes par le programme lancé (plusieurs quand elles sont enchaînées). */
@@ -110,12 +114,16 @@ class CookScreen(a: MainActivity, private val recipe: Recipe, startStep: Int) : 
             a.prefs.guidedRecipe = ""
             a.sound(app.toque.Sounds.Kind.RECIPE)
             a.toast(tr("Bon appétit !"), Ui.OK)
+            recordWeighing()
+            val duration = if (firstLaunchMs > 0) ((android.os.SystemClock.elapsedRealtime() - firstLaunchMs) / 1000).toInt() else null
             a.back()
+            app.toque.ui.KitchenOsPostCook.report(a, recipe.id, weighed, duration)
         } else go(index + 1)
     }
 
     private fun go(i: Int) {
         if (i < 0 || i >= recipe.steps.size) return
+        recordWeighing()
         index = i
         a.prefs.guidedRecipe = recipe.id
         a.prefs.guidedStep = index
@@ -176,6 +184,13 @@ class CookScreen(a: MainActivity, private val recipe: Recipe, startStep: Int) : 
         }
         highlightNext(false)
         onSnapshot(a.snapshot)
+    }
+
+    /** Relève la pesée de l'étape affichée avant de la quitter. */
+    private fun recordWeighing() {
+        val w = weigh ?: return
+        val g = w.netGrams
+        if (g > 0) weighed[w.target.label.ifEmpty { tr("Étape %d", index + 1) }] = g
     }
 
     /** Ingrédient de la recette dont la quantité en grammes est celle d'une pesée. */
@@ -469,6 +484,7 @@ class CookScreen(a: MainActivity, private val recipe: Recipe, startStep: Int) : 
         a.prefs.guidedStep = first
         a.startJob(job, onHotConfirmed = { hotBlendOk = true }) { v ->
             if (v.ok) {
+                if (firstLaunchMs == 0L) firstLaunchMs = android.os.SystemClock.elapsedRealtime()
                 launchedStep = first
                 launchedCount = count
                 seenPhase = 0

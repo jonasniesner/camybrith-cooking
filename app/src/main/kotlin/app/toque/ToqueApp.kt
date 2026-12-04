@@ -23,6 +23,7 @@ class ToqueApp : Application() {
     val machine: MachineClient by lazy { MachineClient(this) }
     val recipes: RecipeRepo by lazy { RecipeRepo(this) }
     val homeAssistant: HomeAssistant by lazy { HomeAssistant(this) }
+    val kitchenOs: KitchenOsClient by lazy { KitchenOsClient(prefs) }
     /** Dernière anomalie du compilateur repérée (vide si aucune) : affichée par l'interface. */
     @Volatile var compilerProblem = ""
     val compilerWatch: CompilerWatch by lazy { CompilerWatch(log) { what -> compilerProblem = what; compilerListener?.invoke(what) } }

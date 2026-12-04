@@ -166,6 +166,22 @@ class Prefs(context: Context) {
         }
 
     // ---- Home Assistant (MQTT, lecture seule)
+    /** Kitchen OS (inventaire de la cuisine sur le réseau local) : désactivé tant qu'on ne l'active pas. */
+    var kosEnabled: Boolean
+        get() = p.getBoolean("kosEnabled", false)
+        set(v) { p.edit().putBoolean("kosEnabled", v).commit() }
+    var kosUrl: String
+        get() = p.getString("kosUrl", "") ?: ""
+        set(v) { p.edit().putString("kosUrl", v).commit() }
+    /** Jeton d'accès Kitchen OS : gardé dans les réglages privés de l'appli, jamais dans le dépôt. */
+    var kosToken: String
+        get() = p.getString("kosToken", "") ?: ""
+        set(v) { p.edit().putString("kosToken", v).commit() }
+    /** Fenêtre Kitchen OS « après la cuisson » à la fin d'une recette guidée. */
+    var kosPostCook: Boolean
+        get() = p.getBoolean("kosPostCook", true)
+        set(v) { p.edit().putBoolean("kosPostCook", v).commit() }
+
     var mqttEnabled: Boolean
         get() = p.getBoolean("mqttEnabled", false)
         set(v) { p.edit().putBoolean("mqttEnabled", v).commit() }

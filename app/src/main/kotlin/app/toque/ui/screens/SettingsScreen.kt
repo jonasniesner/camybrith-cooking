@@ -188,6 +188,49 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
             a.toast(if (mqttOn) tr("Home Assistant : réglages enregistrés") else tr("Envoi MQTT arrêté"), Ui.OK)
         }, Ui.lp(Ui.WRAP, Ui.WRAP, t = 12))
 
+        // ---- Kitchen OS
+        val kosPage = section(tr("Kitchen OS"), Icon.Kind.JAR)
+        kosPage.addView(Ui.text(c, tr("Relie l'appli à Kitchen OS, l'inventaire de la cuisine sur le réseau local : provisions et dates limites dans la barre de navigation, et fiche « après la cuisson » à la fin d'une recette. Kitchen OS ne peut ni démarrer le moteur ni chauffer."),
+            15.5f, Ui.TEXT2).apply { setLineSpacing(0f, 1.12f) }, Ui.lp(b = 12))
+        var kosOn = a.prefs.kosEnabled
+        kosPage.addView(toggle(tr("Activer Kitchen OS"), kosOn) { kosOn = it })
+        val kosUrl = field(a.prefs.kosUrl, tr("Adresse (ex. http://192.168.1.10:8100)")).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+        }
+        kosPage.addView(kosUrl, Ui.lp(Ui.MATCH, Ui.u(58), t = 12))
+        val kosToken = field(a.prefs.kosToken, tr("Jeton d'accès")).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        kosPage.addView(kosToken, Ui.lp(Ui.MATCH, Ui.u(58), t = 10))
+        var kosPost = a.prefs.kosPostCook
+        kosPage.addView(toggle(tr("Fiche « après la cuisson » à la fin d'une recette"), kosPost) { kosPost = it }, Ui.lp(t = 12))
+        val kosStatus = Ui.text(c, "", 15f, Ui.TEXT2).apply { setLineSpacing(0f, 1.1f) }
+        kosPage.addView(kosStatus, Ui.lp(t = 10))
+        kosPage.addView(Ui.button(c, tr("Enregistrer et tester"), Ui.Style.PRIMARY, Icon.Kind.CHECK, height = 54) {
+            val railChanged = kosOn != a.prefs.kosEnabled
+            a.prefs.kosEnabled = kosOn
+            a.prefs.kosUrl = app.toque.core.kitchenos.KitchenOs.normalizeBase(kosUrl.text.toString())
+            a.prefs.kosToken = kosToken.text.toString().trim()
+            a.prefs.kosPostCook = kosPost
+            if (railChanged) {
+                // L'entrée « Provisions » apparaît ou disparaît de la barre de navigation.
+                a.toast(tr("Kitchen OS : réglages enregistrés"), Ui.OK)
+                a.rebuildFromSettings()
+                return@button
+            }
+            if (!a.app.kitchenOs.configured) {
+                kosStatus.text = if (kosOn) tr("Indiquez l'adresse et le jeton.") else tr("Kitchen OS désactivé.")
+                return@button
+            }
+            kosStatus.text = tr("Connexion…")
+            a.app.kitchenOs.get("/api/health") { r ->
+                kosStatus.text = r.fold({ text ->
+                    val v = (runCatching { app.toque.core.json.Json.parse(text) }.getOrNull() as? Map<*, *>)?.get("version")
+                    if (v != null) tr("Connecté à Kitchen OS %s", v.toString()) else tr("Connecté à Kitchen OS")
+                }, { e -> tr("Kitchen OS injoignable : %s", e.message ?: e.javaClass.simpleName) })
+            }
+        }, Ui.lp(Ui.WRAP, Ui.WRAP, t = 12))
+
         // ---- Sécurité
         val safety = section(tr("Sécurité"), Icon.Kind.WARNING)
         safety.addView(toggle(tr("Exiger la détection du bol"), a.prefs.requireBowl) { on ->

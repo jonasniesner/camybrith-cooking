@@ -24,6 +24,8 @@ class WeighSession(private val a: MainActivity, target: WeighTarget) {
     private var baseline: Int? = null
     private var lastState: WeighState? = null
     private var net = 0
+    /** Grammes posés depuis le début de la pesée (relevé pour Kitchen OS à la fin de la recette). */
+    val netGrams: Int get() = net
     /** Appelé à chaque changement d'état (encore, presque, c'est bon, trop). */
     var onState: (WeighState) -> Unit = {}
 

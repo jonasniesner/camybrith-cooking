@@ -19,8 +19,11 @@
         android:label="Camybrith Cooking"
         android:largeHeap="false"
         android:supportsRtl="false"
+        android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
         android:vmSafeMode="${safeMode}">
+        <!-- usesCleartextTraffic : Kitchen OS se joint en HTTP simple sur le réseau local (adresse
+             choisie dans les réglages). Les autres services de l'appli restent en HTTPS. -->
         <!-- Version rapide (safeMode false) : l'interface est compilée par Android. Sur le Smart
              (Android 8.1, MT8167), le compilateur a déjà recompilé de travers des fonctions très
              appelées : CompilerWatch le surveille en continu. Version prudente (-Pprudent=true) :

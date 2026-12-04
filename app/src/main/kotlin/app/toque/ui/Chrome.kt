@@ -34,6 +34,8 @@ enum class Section(val icon: Icon.Kind, private val fr: String, private val menu
     PROGRAMS(Icon.Kind.GRID, trKey("Programmes")),
     SCALE(Icon.Kind.SCALE, trKey("Balance")),
     TIMERS(Icon.Kind.TIMER, trKey("Minuteurs"), trKey("Minuteurs (menu)")),
+    /** Provisions de Kitchen OS : seulement quand Kitchen OS est activé dans les réglages. */
+    STOCK(Icon.Kind.JAR, trKey("Provisions")),
     SETTINGS(Icon.Kind.SLIDERS, trKey("Réglages"));
 
     val label: String get() = menuKey?.let { I18n.current.texts[it] } ?: tr(fr)
@@ -85,6 +87,7 @@ class NavRail(private val a: MainActivity) : LinearLayout(a) {
         }, Ui.lp(Ui.WRAP, Ui.WRAP, t = 1))
         addView(logo, Ui.lp(Ui.WRAP, Ui.WRAP, b = 12))
         for (s in Section.values()) {
+            if (s == Section.STOCK && !a.prefs.kosEnabled) continue
             if (s == Section.SETTINGS) addView(View(a), LayoutParams(1, 0, 1f))
             val item = item(s)
             items[s] = item
