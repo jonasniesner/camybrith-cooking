@@ -1,5 +1,6 @@
 package app.toque.core.kitchenos
 
+import app.toque.core.i18n.tr
 import app.toque.core.json.Json
 import app.toque.core.recipes.Cookidoo
 import app.toque.core.recipes.Recipe
@@ -69,81 +70,93 @@ object KitchenOs {
     fun parsePostCookPath(text: String): String? =
         (Json.parse(text) as? Map<*, *>)?.get("kiosk_post_cook_url")?.toString()?.takeIf { it.isNotBlank() }
 
-    /** Recettes au format data.json de l'appli (point d'accès /toque/recipes de Kitchen OS). */
+    /** Recettes au format data.json de l'appli (sous le préfixe « kos- »). */
     fun parseRecipes(text: String): List<Recipe> = Cookidoo.parseAll(Json.parse(text), RECIPE_PREFIX).first
 
     /**
-     * Recette de l'ancienne passerelle Mealie de Kitchen OS (/mealie-shim), quand le serveur n'a
-     * pas encore /toque/recipes : convertie au format data.json. Le réglage d'une étape du Smart
-     * est écrit en fin de texte : « (5 min / 130 °C / speed 1 / reverse (no measuring cup)) ».
+     * Recette Kitchen OS telle que la donne son API (/api/recipes/{slug} : en-tête YAML du fichier
+     * markdown) → format data.json. Le réglage d'une étape du Smart (mc_params) devient une étape
+     * guidée en mode manuel ; ce que l'appli ajoute au texte (gobelet, montée de vitesse, appareil)
+     * est traduit dans la langue de l'interface, le texte de la recette reste celui de Kitchen OS.
      */
-    fun mealieToToque(detail: Map<*, *>): Map<String, Any?>? {
-        val slug = detail.s("slug").ifEmpty { return null }
-        val name = detail.s("name").ifEmpty { return null }
-        fun names(k: String) = (detail[k] as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.s("name")?.ifEmpty { null } ?: (it as? String) }
-        val steps = (detail["recipeInstructions"] as? List<*>).orEmpty().mapNotNull { o ->
+    fun fromKitchenOs(r: Map<*, *>): Map<String, Any?>? {
+        val slug = r.s("slug").ifEmpty { r.s("id") }.ifEmpty { return null }
+        val title = r.s("title").ifEmpty { return null }
+        val ingredients = (r["ingredients"] as? List<*>).orEmpty().mapNotNull { o ->
             val m = o as? Map<*, *> ?: return@mapNotNull null
-            val text = m.s("text")
-            val step = LinkedHashMap<String, Any?>()
-            step["@type"] = "HowToStep"
-            val setting = if (m.s("title").ifEmpty { "mc_smart" } == "mc_smart") SHIM_SETTING.find(text) else null
-            val parsed = setting?.let { shimSetting(it.groupValues[1]) }
-            if (parsed != null) {
-                val (machine, note) = parsed
-                step["machine"] = machine
-                val base = text.substring(0, setting.range.first).trim()
-                step["text"] = if (note.isEmpty() || base.contains("($note)")) base else "$base ($note)"
-            } else step["text"] = text
+            val name = m.s("name")
+            val qty = m.s("qty")
+            var line = if (qty.isNotEmpty() && !name.lowercase().startsWith(qty.lowercase())) "$qty $name".trim() else name
+            if (m["optional"] == true && !line.contains(tr("facultatif"), ignoreCase = true)) line += " (" + tr("facultatif") + ")"
+            line.ifBlank { null }
+        }
+        val steps = (r["steps"] as? List<*>).orEmpty().mapNotNull { o ->
+            val m = o as? Map<*, *> ?: return@mapNotNull null
+            val text = m.s("instruction").ifEmpty { return@mapNotNull null }
+            val appliance = m.s("appliance").ifEmpty { "mc_smart" }
+            val step = linkedMapOf<String, Any?>("@type" to "HowToStep")
+            val (machine, notes) = if (appliance == "mc_smart") machine(m["mc_params"] as? Map<*, *>) else null to emptyList()
+            val extra = notes.filter { !text.contains("($it)", ignoreCase = true) }
+            val label = applianceLabel(appliance)
+            step["text"] = (if (label.isEmpty()) "" else tr("%s : ", label)) +
+                text + (if (extra.isEmpty()) "" else " (" + extra.joinToString(", ") + ")")
+            if (machine != null) step["machine"] = machine
             step
         }
+        val prep = (r["prep_time_min"] as? Number)?.toInt() ?: 0
+        val cook = (r["cook_time_min"] as? Number)?.toInt() ?: 0
         return linkedMapOf(
             "id" to slug,
-            "title" to name,
+            "title" to title,
             "author" to "Kitchen OS",
-            "ingredients" to (detail["recipeIngredient"] as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.s("display")?.ifEmpty { null } },
-            "tags" to names("tags"),
+            "ingredients" to ingredients,
+            "tags" to (r["tags"] as? List<*>).orEmpty().mapNotNull { it?.toString() },
             "schema" to linkedMapOf(
-                "name" to name,
-                "recipeYield" to detail.s("recipeYield"),
-                "prepTime" to detail.s("prepTime"),
-                "totalTime" to detail.s("totalTime"),
-                "recipeCategory" to names("recipeCategory").map { it.replace('_', ' ').replaceFirstChar { c -> c.uppercase() } },
+                "name" to title,
+                "recipeYield" to "${(r["servings"] as? Number)?.toInt() ?: 2} servings",
+                "prepTime" to "PT${prep}M",
+                "totalTime" to "PT${prep + cook}M",
+                "recipeCategory" to listOf(categoryLabel(r.s("category"))).filter { it.isNotEmpty() },
                 "recipeInstructions" to steps,
             ),
         )
     }
 
-    /** Réglage entre parenthèses en fin d'étape (une parenthèse imbriquée au plus). */
-    private val SHIM_SETTING = Regex("""\(((?:[^()]|\([^()]*\))*)\)\s*$""")
-
-    /** « 5 min / 130 °C / speed 1 / reverse » → champ machine du format data.json, et note. */
-    internal fun shimSetting(raw: String): Pair<Map<String, Any?>, String>? {
-        var seconds = 0
-        var temp = 0
-        var speeds = emptyList<Int>()
-        var reverse = false
+    /** mc_params → champ machine (mode manuel) et notes. Sans durée ni vitesse : étape en texte seul. */
+    internal fun machine(p: Map<*, *>?): Pair<Map<String, Any?>?, List<String>> {
+        if (p == null) return null to emptyList()
         val notes = ArrayList<String>()
-        for (part0 in raw.split('/')) {
-            val part = part0.trim().lowercase()
-            Regex("""\(([^()]*)\)""").find(part)?.let { notes += it.groupValues[1].trim() }
-            val p = part.replace(Regex("""\([^()]*\)"""), "").trim()
-            when {
-                p.startsWith("speed") -> speeds = Regex("""\d+""").findAll(p).map { it.value.toInt() }.toList()
-                p.startsWith("reverse") -> reverse = true
-                p.endsWith("°c") -> temp = p.removeSuffix("°c").trim().toIntOrNull() ?: 0
-                p.contains("min") || p.contains("sec") -> {
-                    Regex("""(\d+)\s*min""").find(p)?.let { seconds += it.groupValues[1].toInt() * 60 }
-                    Regex("""(\d+)\s*sec""").find(p)?.let { seconds += it.groupValues[1].toInt() }
-                }
-            }
-        }
-        if (seconds <= 0 || speeds.isEmpty()) return null
-        if (speeds.size > 1) notes.add(0, "speed ${speeds.first()} → ${speeds.last()}, ramp up gradually")
+        val speeds = Regex("""\d+""").findAll(p["speed"]?.toString().orEmpty()).map { it.value.toInt() }.toList()
+        if (speeds.size > 1) notes += tr("vitesse %d → %d, augmenter progressivement", speeds.first(), speeds.last())
+        if (p["no_measuring_cup"] == true) notes += tr("sans gobelet doseur")
+        val seconds = (p["time_s"] as? Number)?.toInt() ?: p["time_s"]?.toString()?.toIntOrNull() ?: 0
+        if (seconds <= 0 || speeds.isEmpty()) return null to notes
         val machine = linkedMapOf<String, Any?>(
             "program" to "manuel", "seconds" to seconds.toLong(), "speed" to speeds.last().toLong(),
-            "tempC" to temp.toLong(), "reverse" to reverse,
+            "tempC" to ((p["temp_c"] as? Number)?.toLong() ?: 0L), "reverse" to (p["reverse"] == true),
         )
-        return machine to notes.joinToString(", ")
+        return machine to notes
+    }
+
+    /** Appareil d'une étape faite hors du robot (vide pour le robot lui-même et la préparation). */
+    fun applianceLabel(a: String): String = when (a) {
+        "mc_smart", "prep", "" -> ""
+        "rice_cooker" -> tr("Cuiseur à riz")
+        "airfryer" -> tr("Friteuse à air chaud")
+        "sandwich_maker" -> tr("Appareil à croque-monsieur")
+        "oven" -> tr("Four")
+        else -> a.replace('_', ' ').replaceFirstChar { it.uppercase() }
+    }
+
+    /** Catégorie Kitchen OS → libellé affiché. */
+    fun categoryLabel(c: String): String = when (c) {
+        "favorite_main" -> tr("Plats favoris")
+        "core_main" -> tr("Plats de base")
+        "onion_garlic_backup" -> tr("Oignon et ail")
+        "pantry_backup" -> tr("Du placard")
+        "wrap" -> tr("Wraps")
+        "" -> ""
+        else -> c.replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
 
     /** Lots : liste brute, ou objet {"batches": [...]} (lots d'un emplacement). */

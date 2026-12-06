@@ -42,26 +42,18 @@ class KitchenOsClient(private val prefs: Prefs) {
 
     /**
      * Recettes de Kitchen OS → base de l'appli, sous le préfixe « kos- » ; celles retirées du
-     * serveur disparaissent. Point d'accès /toque/recipes, sinon (Kitchen OS 0.4.0) la passerelle
-     * Mealie. Une réponse vide ne supprime rien. Rapporte le nombre de recettes.
+     * serveur disparaissent. Une seule requête : la liste /api/recipes contient déjà les recettes
+     * complètes, réglages du Smart compris. Une réponse vide ne supprime rien. Rapporte le nombre
+     * de recettes.
      */
     fun syncRecipes(repo: RecipeRepo, done: (Result<Int>) -> Unit) {
         val base = base
         val token = prefs.kosToken
         exec.execute {
             val r = runCatching {
-                val recipes = try {
-                    KitchenOs.parseRecipes(fetch("$base/toque/recipes", token))
-                } catch (e: HttpError) {
-                    if (e.code != 404) throw e
-                    val list = Json.parse(fetch("$base/mealie-shim/api/recipes?perPage=500", token)) as? Map<*, *>
-                    val slugs = (list?.get("items") as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.get("slug")?.toString() }
-                    val converted = slugs.mapNotNull { slug ->
-                        val detail = Json.parse(fetch("$base/mealie-shim/api/recipes/" + java.net.URLEncoder.encode(slug, "UTF-8"), token)) as? Map<*, *>
-                        detail?.let { KitchenOs.mealieToToque(it) }
-                    }
-                    KitchenOs.parseRecipes(Json.write(converted))
-                }
+                val converted = (Json.parse(fetch("$base/api/recipes", token)) as? List<*>).orEmpty()
+                    .mapNotNull { (it as? Map<*, *>)?.let(KitchenOs::fromKitchenOs) }
+                val recipes = KitchenOs.parseRecipes(Json.write(converted))
                 if (recipes.isNotEmpty()) {
                     repo.upsertAll(recipes, rebuild = false)
                     repo.removeAllExcept(recipes.map { it.id }.toSet(), KitchenOs.RECIPE_PREFIX)

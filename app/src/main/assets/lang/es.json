@@ -796,5 +796,18 @@
   "Chargement des recettes…": "Cargando recetas…",
   "1 recette Kitchen OS dans Recettes": "1 receta de Kitchen OS en Recetas",
   "%d recettes Kitchen OS dans Recettes": "%d recetas de Kitchen OS en Recetas",
-  "Recettes Kitchen OS : %s": "Recetas de Kitchen OS: %s"
+  "Recettes Kitchen OS : %s": "Recetas de Kitchen OS: %s",
+  "facultatif": "opcional",
+  "%s : ": "%s: ",
+  "vitesse %d → %d, augmenter progressivement": "velocidad %d → %d, subir poco a poco",
+  "sans gobelet doseur": "sin cubilete",
+  "Cuiseur à riz": "Arrocera",
+  "Friteuse à air chaud": "Freidora de aire",
+  "Appareil à croque-monsieur": "Sandwichera",
+  "Four": "Horno",
+  "Plats favoris": "Platos favoritos",
+  "Plats de base": "Platos básicos",
+  "Oignon et ail": "Cebolla y ajo",
+  "Du placard": "De la despensa",
+  "Wraps": "Wraps"
 }

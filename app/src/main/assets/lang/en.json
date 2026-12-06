@@ -796,5 +796,18 @@
   "Chargement des recettes…": "Loading recipes…",
   "1 recette Kitchen OS dans Recettes": "1 Kitchen OS recipe in Recipes",
   "%d recettes Kitchen OS dans Recettes": "%d Kitchen OS recipes in Recipes",
-  "Recettes Kitchen OS : %s": "Kitchen OS recipes: %s"
+  "Recettes Kitchen OS : %s": "Kitchen OS recipes: %s",
+  "facultatif": "optional",
+  "%s : ": "%s: ",
+  "vitesse %d → %d, augmenter progressivement": "speed %d → %d, ramp up gradually",
+  "sans gobelet doseur": "no measuring cup",
+  "Cuiseur à riz": "Rice cooker",
+  "Friteuse à air chaud": "Air fryer",
+  "Appareil à croque-monsieur": "Sandwich maker",
+  "Four": "Oven",
+  "Plats favoris": "Favourite mains",
+  "Plats de base": "Core mains",
+  "Oignon et ail": "Onion & garlic",
+  "Du placard": "From the pantry",
+  "Wraps": "Wraps"
 }

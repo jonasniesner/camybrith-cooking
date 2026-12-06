@@ -78,25 +78,33 @@ class KitchenOsRecipesTest {
         assertTrue(r.steps.none { it.needsReview })
     }
 
-    @Test fun mealieShimFallbackParsesTrailingSetting() {
-        val detail = Json.parse("""{"slug":"bowl","name":"Bowl","recipeYield":"2 servings","prepTime":"PT5M","totalTime":"PT20M",
-            "recipeCategory":[{"name":"favorite_main"}],"tags":[{"name":"asian"}],
-            "recipeIngredient":[{"display":"200 g Vegan mince"}],
-            "recipeInstructions":[
-              {"title":"mc_smart","text":"Sear the mince. (5 min / 130 °C / speed 1 / reverse (no measuring cup))"},
-              {"title":"mc_smart","text":"Blend smooth. (1 min / speed 4->8)"},
-              {"title":"mc_smart","text":"Add mince (no measuring cup) and sear. (5 min / 130 °C / speed 1 / reverse (no measuring cup))"},
-              {"title":"prep","text":"[PREP] Top with sesame."}]}""") as Map<*, *>
-        val m = app.toque.core.kitchenos.KitchenOs.mealieToToque(detail)!!
-        val r = app.toque.core.kitchenos.KitchenOs.parseRecipes(Json.write(listOf(m))).single()
+    @Test fun kitchenOsRecipeBecomesGuidedSteps() {
+        val raw = Json.parse("""{"slug":"bowl","title":"Glasnudel-Bowl","servings":2,"prep_time_min":5,"cook_time_min":15,
+            "category":"favorite_main","tags":["asian"],
+            "ingredients":[{"name":"Zwiebel","qty":"1 Stk"},{"name":"Frühlingszwiebeln","qty":"2 Stangen","optional":true}],
+            "steps":[
+              {"appliance":"mc_smart","instruction":"Ajouter le hachis (sans gobelet doseur) et saisir.","mc_params":{"time_s":300,"temp_c":130,"speed":1,"reverse":true,"no_measuring_cup":true}},
+              {"appliance":"mc_smart","instruction":"Glatt pürieren.","mc_params":{"time_s":45,"speed":"4->8"}},
+              {"appliance":"rice_cooker","instruction":"Reis starten."},
+              {"appliance":"prep","instruction":"Mit Sesam toppen."}]}""") as Map<*, *>
+        val m = KitchenOs.fromKitchenOs(raw)!!
+        val r = KitchenOs.parseRecipes(Json.write(listOf(m))).single()
         assertEquals("kos-bowl", r.id)
-        assertEquals("Sear the mince. (no measuring cup)", r.steps[0].text)
-        assertEquals(300, r.steps[0].machine!!.seconds)
-        assertEquals(130, r.steps[0].machine!!.tempC)
-        assertTrue(r.steps[0].machine!!.reverse)
+        assertEquals("Glasnudel-Bowl", r.title)
+        assertEquals(2, r.servings)
+        assertEquals(20, r.totalMinutes)
+        assertEquals(4, r.steps.size)
+        val sear = r.steps[0]
+        assertEquals(300, sear.machine!!.seconds)
+        assertEquals(130, sear.machine!!.tempC)
+        assertTrue(sear.machine!!.reverse)
+        // Note « sans gobelet » déjà dans le texte : pas de doublon.
+        assertEquals(1, Regex("Messbecher|gobelet").findAll(sear.text).count())
         assertEquals(8, r.steps[1].machine!!.speed)
         assertTrue(r.steps[1].text.contains("4 → 8"))
-        assertEquals("Add mince (no measuring cup) and sear.", r.steps[2].text)
-        assertTrue(r.steps[3].machine == null)
+        assertTrue(r.steps[2].machine == null)
+        assertTrue(r.steps[2].text.endsWith("Reis starten."))
+        assertEquals("Mit Sesam toppen.", r.steps[3].text)
+        assertTrue(m["ingredients"].toString().contains("2 Stangen Frühlingszwiebeln ("))
     }
 }
