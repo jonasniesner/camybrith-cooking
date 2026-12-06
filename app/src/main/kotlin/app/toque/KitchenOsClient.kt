@@ -3,7 +3,9 @@ package app.toque
 import android.os.Handler
 import android.os.Looper
 import app.toque.core.i18n.tr
+import app.toque.core.json.Json
 import app.toque.core.kitchenos.KitchenOs
+import app.toque.recipes.RecipeRepo
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -35,12 +37,69 @@ class KitchenOsClient(private val prefs: Prefs) {
         }
     }
 
-    private fun request(method: String, url: String, token: String, body: String?): String {
+    /** Réponse HTTP hors 2xx, avec son code (404 : point d'accès absent d'un Kitchen OS plus ancien). */
+    class HttpError(val code: Int, message: String) : IOException(message)
+
+    /**
+     * Recettes de Kitchen OS → base de l'appli, sous le préfixe « kos- » ; celles retirées du
+     * serveur disparaissent. Point d'accès /toque/recipes, sinon (Kitchen OS 0.4.0) la passerelle
+     * Mealie. Une réponse vide ne supprime rien. Rapporte le nombre de recettes.
+     */
+    fun syncRecipes(repo: RecipeRepo, done: (Result<Int>) -> Unit) {
+        val base = base
+        val token = prefs.kosToken
+        exec.execute {
+            val r = runCatching {
+                val recipes = try {
+                    KitchenOs.parseRecipes(fetch("$base/toque/recipes", token))
+                } catch (e: HttpError) {
+                    if (e.code != 404) throw e
+                    val list = Json.parse(fetch("$base/mealie-shim/api/recipes?perPage=500", token)) as? Map<*, *>
+                    val slugs = (list?.get("items") as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.get("slug")?.toString() }
+                    val converted = slugs.mapNotNull { slug ->
+                        val detail = Json.parse(fetch("$base/mealie-shim/api/recipes/" + java.net.URLEncoder.encode(slug, "UTF-8"), token)) as? Map<*, *>
+                        detail?.let { KitchenOs.mealieToToque(it) }
+                    }
+                    KitchenOs.parseRecipes(Json.write(converted))
+                }
+                if (recipes.isNotEmpty()) {
+                    repo.upsertAll(recipes, rebuild = false)
+                    repo.removeAllExcept(recipes.map { it.id }.toSet(), KitchenOs.RECIPE_PREFIX)
+                }
+                recipes.size
+            }
+            main.post { done(r) }
+        }
+    }
+
+    /**
+     * GET pour la synchronisation : jusqu'à trois essais (le Wi-Fi du robot se réveille parfois
+     * lentement), délai de lecture plus long ; l'erreur finale nomme la requête.
+     */
+    private fun fetch(url: String, token: String): String {
+        var last: IOException? = null
+        for (attempt in 1..3) {
+            try {
+                return request("GET", url, token, null, readTimeoutMs = 25_000)
+            } catch (e: HttpError) {
+                throw e
+            } catch (e: IOException) {
+                last = e
+                if (attempt < 3) Thread.sleep(1_500L * attempt)
+            }
+        }
+        val path = url.substringAfter("://").substringAfter('/', "")
+        throw IOException("/$path : ${last?.message ?: last?.javaClass?.simpleName}", last)
+    }
+
+    private fun request(method: String, url: String, token: String, body: String?, readTimeoutMs: Int = 10_000): String {
         val c = URL(url).openConnection() as HttpURLConnection
         try {
             c.requestMethod = method
             c.connectTimeout = 5_000
-            c.readTimeout = 10_000
+            c.readTimeout = readTimeoutMs
+            // Une connexion neuve à chaque appel : uvicorn ferme vite les connexions gardées ouvertes.
+            c.setRequestProperty("Connection", "close")
             c.setRequestProperty("Authorization", "Bearer $token")
             c.setRequestProperty("Accept", "application/json")
             if (body != null) {
@@ -50,7 +109,7 @@ class KitchenOsClient(private val prefs: Prefs) {
             }
             val code = c.responseCode
             if (code == 401 || code == 403) throw IOException(tr("jeton Kitchen OS refusé"))
-            if (code !in 200..299) throw IOException(tr("réponse %d du serveur", code))
+            if (code !in 200..299) throw HttpError(code, tr("réponse %d du serveur", code))
             c.inputStream.use { input ->
                 val out = ByteArrayOutputStream()
                 val buf = ByteArray(8192)

@@ -53,7 +53,8 @@ class RecipesScreen(
     /** Provenance des recettes affichées ; [ALL] tant qu'aucune puce de provenance n'est choisie. */
     private enum class Origin(val filter: RecipeFilter) {
         ALL(RecipeFilter()),
-        LIDL(RecipeFilter(excludePrefix = Cookidoo.ID_PREFIX)),
+        LIDL(RecipeFilter(excludePrefixes = listOf(Cookidoo.ID_PREFIX, app.toque.core.kitchenos.KitchenOs.RECIPE_PREFIX))),
+        KITCHEN_OS(RecipeFilter(idPrefix = app.toque.core.kitchenos.KitchenOs.RECIPE_PREFIX)),
         OWN(RecipeFilter(idPrefix = Cookidoo.ID_PREFIX, source = RecipeSource.USER)),
         FILES(RecipeFilter(idPrefix = Cookidoo.ID_PREFIX, source = RecipeSource.IMPORTED)),
     }
@@ -191,6 +192,7 @@ class RecipesScreen(
                 chips.addView(Ui.toggleChip(c, label, origin == o, icon) { setOrigin(if (origin == o) Origin.ALL else o) }, Ui.lp(Ui.WRAP, Ui.WRAP, r = 9))
             }
             source(Origin.LIDL, tr("Lidl"), null)
+            source(Origin.KITCHEN_OS, tr("Kitchen OS"), Icon.Kind.JAR)
             source(Origin.OWN, tr("Mes recettes"), Icon.Kind.BOOK)
             source(Origin.FILES, tr("Fichiers Thermomix"), Icon.Kind.HAT)
             chips.addView(View(c).apply { setBackgroundColor(Ui.STROKE) }, Ui.lp(Ui.u(2), Ui.u(30), r = 9).apply { gravity = Gravity.CENTER_VERTICAL })

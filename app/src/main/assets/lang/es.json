@@ -791,5 +791,10 @@
   "Connecté à Kitchen OS %s": "Conectado a Kitchen OS %s",
   "Connecté à Kitchen OS": "Conectado a Kitchen OS",
   "Après la cuisson": "Después de cocinar",
-  "jeton Kitchen OS refusé": "token de Kitchen OS rechazado"
+  "jeton Kitchen OS refusé": "token de Kitchen OS rechazado",
+  "Charger les recettes": "Cargar recetas",
+  "Chargement des recettes…": "Cargando recetas…",
+  "1 recette Kitchen OS dans Recettes": "1 receta de Kitchen OS en Recetas",
+  "%d recettes Kitchen OS dans Recettes": "%d recetas de Kitchen OS en Recetas",
+  "Recettes Kitchen OS : %s": "Recetas de Kitchen OS: %s"
 }

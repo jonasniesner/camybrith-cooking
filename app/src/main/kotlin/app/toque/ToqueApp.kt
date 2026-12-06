@@ -60,6 +60,10 @@ class ToqueApp : Application() {
         TimeSync.start(this, prefs, log)
         if (prefs.editorEnabled) WebEditor.apply(this)
         homeAssistant.restart()
+        // Recettes Kitchen OS à jour à chaque démarrage (en arrière-plan, sans gêner la cuisson).
+        if (kitchenOs.configured) kitchenOs.syncRecipes(recipes) { r ->
+            r.onFailure { log.write("kitchenos", "recettes : ${it.message}") }
+        }
         // Version prudente (tout interprété) : rien à surveiller.
         if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_VM_SAFE_MODE == 0 && !CompileGuard.compiling) compilerWatch.start()
     }

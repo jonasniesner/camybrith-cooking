@@ -228,8 +228,12 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
                     val v = (runCatching { app.toque.core.json.Json.parse(text) }.getOrNull() as? Map<*, *>)?.get("version")
                     if (v != null) tr("Connecté à Kitchen OS %s", v.toString()) else tr("Connecté à Kitchen OS")
                 }, { e -> tr("Kitchen OS injoignable : %s", e.message ?: e.javaClass.simpleName) })
+                if (r.isSuccess) syncKos(kosStatus)
             }
         }, Ui.lp(Ui.WRAP, Ui.WRAP, t = 12))
+        kosPage.addView(Ui.button(c, tr("Charger les recettes"), Ui.Style.SECONDARY, Icon.Kind.SYNC, height = 54) {
+            if (!a.app.kitchenOs.configured) kosStatus.text = tr("Indiquez l'adresse et le jeton.") else syncKos(kosStatus)
+        }, Ui.lp(Ui.WRAP, Ui.WRAP, t = 10))
 
         // ---- Sécurité
         val safety = section(tr("Sécurité"), Icon.Kind.WARNING)
@@ -381,6 +385,17 @@ class SettingsScreen(a: MainActivity) : Screen(a) {
     }
 
     /** Une page de réglages : une entrée dans le menu de gauche, son contenu à droite. */
+    /** Recettes de Kitchen OS dans l'appli ; le résultat s'ajoute à la ligne d'état. */
+    private fun syncKos(status: TextView) {
+        val before = status.text.toString().substringBefore('\n')
+        status.text = before + "\n" + tr("Chargement des recettes…")
+        a.app.kitchenOs.syncRecipes(a.app.recipes) { r ->
+            status.text = before + "\n" + r.fold(
+                { n -> if (n == 1) tr("1 recette Kitchen OS dans Recettes") else tr("%d recettes Kitchen OS dans Recettes", n) },
+                { e -> tr("Recettes Kitchen OS : %s", e.message ?: e.javaClass.simpleName) })
+        }
+    }
+
     private fun section(title: String, icon: Icon.Kind): LinearLayout {
         val content = Ui.vertical(c)
         content.setPadding(Ui.u(24), Ui.u(20), Ui.u(24), Ui.u(24))

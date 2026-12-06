@@ -241,8 +241,8 @@ class RecipeRepo(private val context: Context) {
         val db = helper.writableDatabase
         db.beginTransaction()
         try {
-            // Les recettes importées d'ailleurs (Thermomix…) ne font pas partie du catalogue Lidl.
-            db.delete("recipes", "id NOT LIKE ?", arrayOf(Cookidoo.ID_PREFIX + "%"))
+            // Les recettes importées d'ailleurs (Thermomix…, Kitchen OS) ne font pas partie du catalogue Lidl.
+            db.delete("recipes", "id NOT LIKE ? AND id NOT LIKE ?", arrayOf(Cookidoo.ID_PREFIX + "%", app.toque.core.kitchenos.KitchenOs.RECIPE_PREFIX + "%"))
             val now = System.currentTimeMillis()
             for (r in recipes) {
                 val v = ContentValues()

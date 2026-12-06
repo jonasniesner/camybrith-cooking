@@ -54,12 +54,12 @@ object Cookidoo {
 
     fun imageName(recipeId: String) = "$recipeId.jpg"
 
-    fun parseAll(root: Any?): Pair<List<Recipe>, Int> {
+    fun parseAll(root: Any?, prefix: String = ID_PREFIX): Pair<List<Recipe>, Int> {
         val out = ArrayList<Recipe>()
         var bad = 0
         for (e in root as? List<*> ?: emptyList<Any?>()) {
             val r = try {
-                parse(e.obj())
+                parse(e.obj(), prefix)
             } catch (_: Exception) {
                 null
             }
@@ -68,12 +68,13 @@ object Cookidoo {
         return out to bad
     }
 
-    fun parse(m: Map<String, Any?>): Recipe? {
+    /** [prefix] : « tm- » pour les fichiers et l'éditeur, « kos- » pour Kitchen OS. */
+    fun parse(m: Map<String, Any?>, prefix: String = ID_PREFIX): Recipe? {
         val schema = m["schema"]?.obj() ?: emptyMap()
         val title = clean(m.str("title") ?: schema.str("name") ?: "")
         val sourceId = m.str("id")?.trim().orEmpty()
         if (title.isEmpty() || sourceId.isEmpty()) return null
-        val id = ID_PREFIX + sourceId
+        val id = prefix + sourceId
 
         val ingredientLines = m["ingredients"].list().mapNotNull { it as? String }
             .ifEmpty { schema["recipeIngredient"].list().mapNotNull { it as? String } }
@@ -444,7 +445,7 @@ object Cookidoo {
     }
 
     fun servings(yield: String?): Int {
-        val m = Regex("^(\\d+)\\s*(portions?|parts?|personnes?|pièces?)").find(yield.orEmpty().trim()) ?: return 0
+        val m = Regex("^(\\d+)\\s*(portions?|parts?|personnes?|pièces?|servings?|portionen|personen)", RegexOption.IGNORE_CASE).find(yield.orEmpty().trim()) ?: return 0
         return m.groupValues[1].toIntOrNull() ?: 0
     }
 

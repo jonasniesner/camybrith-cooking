@@ -56,3 +56,47 @@ class KitchenOsTest {
         assertTrue(KitchenOs.cookFinishedBody("web-1", emptyMap(), null).contains("\"recipe_id\":\"web-1\""))
     }
 }
+
+class KitchenOsRecipesTest {
+    private val native = """[{"id":"glass-noodle-veggie-hack-bowl","title":"Glass Noodle Bowl","author":"Kitchen OS",
+        "ingredients":["200 g Vegan mince","1 EL Rapeseed oil"],"tags":["asian"],
+        "schema":{"name":"Glass Noodle Bowl","recipeYield":"2 servings","prepTime":"PT5M","totalTime":"PT20M","recipeCategory":["Favorite Main"],
+        "recipeInstructions":[{"@type":"HowToStep","text":"Chop.","machine":{"program":"manuel","seconds":5,"speed":5,"tempC":0,"reverse":false}},
+        {"@type":"HowToStep","text":"Sear (no measuring cup)","machine":{"program":"manuel","seconds":300,"speed":1,"tempC":130,"reverse":true}},
+        {"@type":"HowToStep","text":"Top with spring onions."}]}}]"""
+
+    @Test fun nativeFormatImportsUnderKosPrefix() {
+        val r = app.toque.core.kitchenos.KitchenOs.parseRecipes(native).single()
+        assertEquals("kos-glass-noodle-veggie-hack-bowl", r.id)
+        assertEquals(2, r.servings)
+        assertEquals(3, r.steps.size)
+        val sear = r.steps[1].machine!!
+        assertEquals(300, sear.seconds)
+        assertEquals(130, sear.tempC)
+        assertTrue(sear.reverse)
+        assertTrue(r.steps[2].machine == null)
+        assertTrue(r.steps.none { it.needsReview })
+    }
+
+    @Test fun mealieShimFallbackParsesTrailingSetting() {
+        val detail = Json.parse("""{"slug":"bowl","name":"Bowl","recipeYield":"2 servings","prepTime":"PT5M","totalTime":"PT20M",
+            "recipeCategory":[{"name":"favorite_main"}],"tags":[{"name":"asian"}],
+            "recipeIngredient":[{"display":"200 g Vegan mince"}],
+            "recipeInstructions":[
+              {"title":"mc_smart","text":"Sear the mince. (5 min / 130 °C / speed 1 / reverse (no measuring cup))"},
+              {"title":"mc_smart","text":"Blend smooth. (1 min / speed 4->8)"},
+              {"title":"mc_smart","text":"Add mince (no measuring cup) and sear. (5 min / 130 °C / speed 1 / reverse (no measuring cup))"},
+              {"title":"prep","text":"[PREP] Top with sesame."}]}""") as Map<*, *>
+        val m = app.toque.core.kitchenos.KitchenOs.mealieToToque(detail)!!
+        val r = app.toque.core.kitchenos.KitchenOs.parseRecipes(Json.write(listOf(m))).single()
+        assertEquals("kos-bowl", r.id)
+        assertEquals("Sear the mince. (no measuring cup)", r.steps[0].text)
+        assertEquals(300, r.steps[0].machine!!.seconds)
+        assertEquals(130, r.steps[0].machine!!.tempC)
+        assertTrue(r.steps[0].machine!!.reverse)
+        assertEquals(8, r.steps[1].machine!!.speed)
+        assertTrue(r.steps[1].text.contains("4 → 8"))
+        assertEquals("Add mince (no measuring cup) and sear.", r.steps[2].text)
+        assertTrue(r.steps[3].machine == null)
+    }
+}

@@ -74,8 +74,8 @@ data class RecipeFilter(
     val maxMinutes: Int = 0,
     /** Seulement les recettes dont l'identifiant commence par ce préfixe (« tm- » : Thermomix). */
     val idPrefix: String = "",
-    /** Sans les recettes dont l'identifiant commence par ce préfixe. */
-    val excludePrefix: String = "",
+    /** Sans les recettes dont l'identifiant commence par l'un de ces préfixes. */
+    val excludePrefixes: List<String> = emptyList(),
 )
 
 /**
@@ -251,7 +251,7 @@ class SearchIndex private constructor(
         if (f.source != null && e.source != f.source) return false
         if (f.maxMinutes > 0 && (e.totalMinutes <= 0 || e.totalMinutes > f.maxMinutes)) return false
         if (f.idPrefix.isNotEmpty() && !e.id.startsWith(f.idPrefix)) return false
-        if (f.excludePrefix.isNotEmpty() && e.id.startsWith(f.excludePrefix)) return false
+        if (f.excludePrefixes.any { e.id.startsWith(it) }) return false
         return true
     }
 
