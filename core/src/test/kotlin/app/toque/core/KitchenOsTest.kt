@@ -18,7 +18,7 @@ class KitchenOsTest {
         val list = KitchenOs.parseBatches(sample)
         assertEquals(2, list.size)
         assertEquals("K-0017", list[0].code)
-        assertEquals("Fridge", list[0].locationLabel)
+        assertEquals("Réfrigérateur", list[0].locationLabel)
         assertEquals(false, list[0].opened)
         assertEquals(0.5, list[1].remaining, 0.0)
         assertEquals("FRIDGE-MAIN", list[1].locationLabel)
@@ -28,7 +28,7 @@ class KitchenOsTest {
 
     @Test fun parsesLocations() {
         val l = KitchenOs.parseLocations("""[{"code":"CAB-L1","label":"Cabinet Level 1 (Top)","storage_type":"ambient","active_batch_count":12,"opened_count":0}]""")
-        assertEquals("Cabinet Level 1 (Top)", l.single().label)
+        assertEquals("Placard, étage 1 (en haut)", l.single().label)
         assertEquals(12, l.single().count)
     }
 

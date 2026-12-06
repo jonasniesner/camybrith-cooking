@@ -368,6 +368,81 @@ object Quantities {
         }
         return out.sortedBy { it.first }.map { it.second }
     }
+
+    /** Mots sans valeur pour reconnaître un ingrédient (unités, adjectifs courants, liaisons). */
+    private val noise = skip + setOf(
+        "und", "oder", "mit", "ohne", "optional", "fur", "vom", "aus", "and", "with", "the", "for",
+        "stk", "stuck", "zehe", "zehen", "stange", "stangen", "prise", "prisen", "spritzer", "bund", "dose", "dosen",
+        "packung", "glas", "becher", "pc", "pcs", "piece", "clove", "cloves", "stalk", "stalks", "pinch", "splash",
+        "tbsp", "tsp", "pincee", "pincees", "gousse", "gousses", "cuil", "soupe", "cafe", "brin", "brins", "feuille", "feuilles",
+        "geriebener", "geriebene", "gemahlener", "gemahlene", "frischer", "frische", "frisches", "getrockneter", "getrocknete",
+        "geschalt", "geschalte", "salzreduzierte", "gerostetes", "geroestetes", "geroestete", "gerostete", "cremige", "leichte",
+        "milder", "mildes", "milde", "weisse", "weisser", "weisses", "rote", "roter", "entsteinte", "trocken", "trockener",
+        "gehackte", "gehackt", "halbiert", "portioniert", "geschnitten", "gewurfelt", "gewurfelte", "zerbroselt", "abgetropft", "abgespult", "grosse", "grosser", "mittelgrosse", "kleine",
+        "sauce", "sosse", "rape", "rapee", "hache", "haches", "moulu", "moulue", "sec", "seche", "seches", "nature",
+    )
+
+    /** Mots courts d'une étape qui ne désignent jamais un aliment. */
+    private val shortStops = setOf(
+        "in", "im", "an", "am", "zu", "um", "ab", "es", "so", "da", "je", "ob", "bis", "bei", "der", "die", "das", "den",
+        "dem", "des", "ein", "auf", "zum", "zur", "mit", "und", "von", "vom", "aus", "the", "and", "for", "to", "of", "on",
+        "or", "et", "en", "au", "du", "de", "la", "le", "les", "un", "une", "sur", "par", "est", "min", "sek",
+        "el", "tl", "ml", "cl", "dl", "kg", "mg", "gr", "cm", "mm",
+    )
+
+    /** Forme de base d'un mot, pour rapprocher singulier et pluriel (zwiebeln/zwiebel, oignons/oignon). */
+    private fun stem(w: String): String = if (w.length > 4) w.trimEnd('s', 'x', 'n', 'e') else w
+
+    /** Mots d'un nom d'ingrédient qui peuvent le désigner dans une étape (sans ce qui est entre parenthèses). */
+    private fun nameKeys(name: String): List<String> {
+        val words = Ingredients.norm(name.replace(Regex("\\([^)]*\\)"), " "))
+            .split(Regex("[^a-z0-9]+")).filter { it.length >= 3 && it !in noise && it.any { c -> c.isLetter() } }
+        return listOfNotNull(words.firstOrNull(), words.lastOrNull()).distinct()
+    }
+
+    /**
+     * Ingrédients de la recette cités dans une étape, quelle que soit leur unité (« 1 EL Rapsöl »
+     * pour « Öl zugeben »), dans l'ordre où l'étape les cite. Les mots composés allemands sont
+     * reconnus (Karottenstücke → Karotten, Hoisin → Hoisinsauce). Pour chaque mot de l'étape,
+     * seul le rapprochement le plus net compte : « Sesamöl » désigne l'huile, pas les graines.
+     */
+    fun usedIn(text: String, ingredients: List<Ingredient>): List<Ingredient> {
+        val words = Ingredients.norm(text).split(Regex("[^a-z0-9]+")).filter { it.length >= 2 }
+        val keys = ingredients.map { nameKeys(it.name) }
+        val first = HashMap<Int, Int>()
+        for ((pos, w) in words.withIndex()) {
+            if (w in shortStops || w in noise) continue
+            var best = 0
+            val hits = ArrayList<Int>()
+            for ((i, ks) in keys.withIndex()) {
+                val level = ks.withIndex().maxOfOrNull { (n, k) ->
+                    when {
+                        w.length >= 3 && (w == k || stem(w) == stem(k)) -> 4
+                        k.length >= 4 && w.length > k.length && w.startsWith(k) -> 3
+                        w.length >= 4 && k.length > w.length && k.startsWith(w) -> 2
+                        // Fin de mot composé, sur le dernier mot du nom (le nom, pas un adjectif).
+                        n == ks.size - 1 && k.length > w.length + 1 && k.endsWith(w) -> 1
+                        else -> 0
+                    }
+                } ?: 0
+                if (level > best) { best = level; hits.clear() }
+                if (level == best && level > 0) hits += i
+            }
+            // Fin de mot composé (« Öl » → Rapsöl, Sesamöl ; « Reis » → Jasminreis) : la première de la liste seulement.
+            val chosen = if (best == 1) hits.take(1) else hits
+            for (i in chosen) first.putIfAbsent(i, pos)
+        }
+        return first.entries.sortedBy { it.value }.map { ingredients[it.key] }
+    }
+
+    /** L'étape écrit déjà la quantité de cet ingrédient (« 200 g de poulet ») : inutile de la répéter. */
+    fun quantified(text: String, ing: Ingredient): Boolean {
+        val q = ing.qty.trim()
+        if (q.isEmpty()) return false
+        val unit = ing.unit.trim().ifEmpty { ing.name.trim().split(' ').first().takeIf { QtyUnit.of(it) != null }.orEmpty() }
+        val pattern = Regex.escape(q) + "\\s*" + (if (unit.isEmpty()) "" else Regex.escape(unit))
+        return Regex("(?<![\\d,.])$pattern(?![\\w])", RegexOption.IGNORE_CASE).containsMatchIn(text)
+    }
 }
 
 /** Où en est une pesée. */

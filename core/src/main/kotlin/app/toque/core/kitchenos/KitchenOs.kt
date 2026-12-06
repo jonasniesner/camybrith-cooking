@@ -30,6 +30,27 @@ data class KosLocation(
     val opened: Int,
 )
 
+/** Où prendre un ingrédient : produit en stock, emplacement et lot à prendre d'abord. */
+data class KosPick(
+    /** Rang de l'ingrédient dans la recette (-1 : inconnu). */
+    val ingredient: Int,
+    val itemSlug: String,
+    /** Produit tel qu'il est en stock (« Rügenwalder Mühle Mühlen Hack VEGAN »). */
+    val product: String,
+    /** Quantité demandée, telle que Kitchen OS l'écrit (si l'ingrédient est inconnu de l'appli). */
+    val quantity: String,
+    val batch: String,
+    val mhd: String,
+    val opened: Boolean,
+    /** Plusieurs unités en stock (deux paquets à prendre, par exemple). */
+    val severalUnits: Boolean,
+)
+
+data class KosPickGroup(val code: String, val label: String, val picks: List<KosPick>)
+
+/** Liste de prélèvement d'une recette, par emplacement ; [missing] : ingrédients absents du stock. */
+data class KosPicking(val groups: List<KosPickGroup>, val missing: List<KosPick>)
+
 /**
  * Kitchen OS : inventaire de la cuisine sur le réseau local (module complémentaire de Home
  * Assistant). L'appli lit les stocks, marque un lot entamé ou consommé, et signale la fin d'une
@@ -159,6 +180,74 @@ object KitchenOs {
         else -> c.replace('_', ' ').replaceFirstChar { it.uppercase() }
     }
 
+    /** Corps de la demande de liste de prélèvement (POST /api/picking-list). */
+    fun pickingBody(recipeId: String): String =
+        Json.write(linkedMapOf("recipe_slugs" to listOf(recipeSlug(recipeId)), "include_optional" to true))
+
+    /**
+     * Liste de prélèvement de Kitchen OS rapprochée des ingrédients de la recette : [recipeText]
+     * est la recette Kitchen OS (/api/recipes/{slug}), dont les ingrédients sont dans le même
+     * ordre que ceux de l'appli et portent l'article du stock (item_slug).
+     */
+    fun parsePicking(recipeText: String, pickingText: String): KosPicking {
+        val slugs = ((Json.parse(recipeText) as? Map<*, *>)?.get("ingredients") as? List<*>).orEmpty()
+            .map { (it as? Map<*, *>)?.s("item_slug").orEmpty() }
+        val used = HashSet<Int>()
+        fun index(slug: String): Int {
+            val i = slugs.withIndex().firstOrNull { it.value == slug && slug.isNotEmpty() && it.index !in used }?.index
+                ?: slugs.indexOf(slug).takeIf { slug.isNotEmpty() } ?: -1
+            if (i >= 0) used += i
+            return i
+        }
+        fun quantity(m: Map<*, *>): String =
+            (m["quantities"] as? List<*>).orEmpty().mapNotNull { it?.toString()?.substringBefore(" (")?.trim()?.ifEmpty { null } }.joinToString(" + ")
+        fun pick(m: Map<*, *>): KosPick {
+            val b = m["primary_batch"] as? Map<*, *>
+            val slug = m.s("item_slug")
+            return KosPick(
+                ingredient = index(slug),
+                itemSlug = slug,
+                product = m.s("name").ifEmpty { slug },
+                quantity = quantity(m),
+                batch = b?.s("batch_code").orEmpty(),
+                mhd = b?.s("estimated_mhd").orEmpty().take(10),
+                opened = m["is_opened"] == true || b?.get("is_opened") == true,
+                severalUnits = m["multiple_available"] == true,
+            )
+        }
+        val root = Json.parse(pickingText) as? Map<*, *> ?: return KosPicking(emptyList(), emptyList())
+        val groups = (root["groups"] as? List<*>).orEmpty().mapNotNull { g ->
+            val gm = g as? Map<*, *> ?: return@mapNotNull null
+            val picks = (gm["items"] as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.let(::pick) }
+            if (picks.isEmpty()) null else KosPickGroup(gm.s("location_code"), locationLabel(gm.s("label").ifEmpty { gm.s("location_code") }), picks)
+        }
+        val missing = (root["missing_items"] as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.let(::pick) }
+        return KosPicking(groups, missing)
+    }
+
+    /**
+     * Nom d'emplacement de Kitchen OS dans la langue de l'interface, pour les noms d'origine
+     * (« Fridge », « Cabinet Level 1 (Top) ») ; un nom choisi par l'utilisateur reste tel quel.
+     */
+    fun locationLabel(label: String): String {
+        val t = label.trim()
+        Regex("^Cabinet Level (\\d+)(?:\\s*\\((Top|Bottom)\\))?$", RegexOption.IGNORE_CASE).find(t)?.let { m ->
+            val n = m.groupValues[1].toInt()
+            return when (m.groupValues[2].lowercase()) {
+                "top" -> tr("Placard, étage %d (en haut)", n)
+                "bottom" -> tr("Placard, étage %d (en bas)", n)
+                else -> tr("Placard, étage %d", n)
+            }
+        }
+        return when (t.lowercase()) {
+            "fridge", "fridge main", "refrigerator" -> tr("Réfrigérateur")
+            "freezer" -> tr("Congélateur")
+            "pantry" -> tr("Garde-manger")
+            "unassigned shelf", "unassigned" -> tr("Sans emplacement")
+            else -> t
+        }
+    }
+
     /** Lots : liste brute, ou objet {"batches": [...]} (lots d'un emplacement). */
     fun parseBatches(text: String): List<KosBatch> {
         val root = Json.parse(text)
@@ -174,7 +263,7 @@ object KitchenOs {
         (Json.parse(text) as? List<*>).orEmpty().mapNotNull { o ->
             val m = o as? Map<*, *> ?: return@mapNotNull null
             val code = m.s("code").ifEmpty { return@mapNotNull null }
-            KosLocation(code, m.s("label").ifEmpty { code }, m.s("storage_type"), m.i("active_batch_count"), m.i("opened_count"))
+            KosLocation(code, locationLabel(m.s("label").ifEmpty { code }), m.s("storage_type"), m.i("active_batch_count"), m.i("opened_count"))
         }
 
     private fun batch(m: Map<*, *>): KosBatch? {
@@ -184,7 +273,7 @@ object KitchenOs {
             name = m.s("item_name").ifEmpty { code },
             quantity = m.s("quantity_text"),
             locationCode = m.s("location_code"),
-            locationLabel = m.s("location_label").ifEmpty { m.s("location_code") },
+            locationLabel = locationLabel(m.s("location_label").ifEmpty { m.s("location_code") }),
             mhd = m.s("estimated_mhd").take(10),
             opened = m["is_opened"] == true || m.s("opened_at").isNotEmpty(),
             remaining = (m["remaining_fraction"] as? Number)?.toDouble() ?: 1.0,

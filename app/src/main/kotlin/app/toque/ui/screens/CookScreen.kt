@@ -36,7 +36,14 @@ import app.toque.ui.WeighSession
  * eux partent ensemble, en un seul programme : la machine passe de l'un à l'autre sans arrêter
  * la lame (sauf changement de sens). La progression est mémorisée (reprise après coupure).
  */
-class CookScreen(a: MainActivity, private val recipe: Recipe, startStep: Int) : Screen(a) {
+class CookScreen(
+    a: MainActivity,
+    /** Recette telle qu'on la cuisine (déjà ajustée au nombre de personnes choisi). */
+    private val recipe: Recipe,
+    startStep: Int,
+    /** Personnes prévues par la recette d'origine (pour signaler l'ajustement à Kitchen OS). */
+    private val baseServings: Int = recipe.servings,
+) : Screen(a) {
     override val title = recipe.title
     override val section = Section.RECIPES
     /** Aucun programme ne tourne : la recette attend la personne (pesée, geste, étape à lancer). */
@@ -117,7 +124,8 @@ class CookScreen(a: MainActivity, private val recipe: Recipe, startStep: Int) : 
             recordWeighing()
             val duration = if (firstLaunchMs > 0) ((android.os.SystemClock.elapsedRealtime() - firstLaunchMs) / 1000).toInt() else null
             a.back()
-            app.toque.ui.KitchenOsPostCook.report(a, recipe.id, weighed, duration)
+            val scale = if (baseServings > 0 && recipe.servings > 0) recipe.servings.toDouble() / baseServings else 1.0
+            app.toque.ui.KitchenOsPostCook.report(a, recipe.id, weighed, duration, scale)
         } else go(index + 1)
     }
 
@@ -127,6 +135,7 @@ class CookScreen(a: MainActivity, private val recipe: Recipe, startStep: Int) : 
         index = i
         a.prefs.guidedRecipe = recipe.id
         a.prefs.guidedStep = index
+        a.prefs.guidedServings = if (recipe.servings != baseServings) recipe.servings else 0
         render()
     }
 
@@ -177,10 +186,11 @@ class CookScreen(a: MainActivity, private val recipe: Recipe, startStep: Int) : 
         } else {
             buildPanel()
             side.addView(panel, Ui.flp())
-            // Quantités écrites dans l'étape ; sinon (recettes Thermomix) ingrédients cités, avec les
-            // grammes de la liste des ingrédients.
-            val found = Quantities.find(step.text, recipe.allIngredients).ifEmpty { Quantities.mentioned(step.text, recipe.allIngredients) }
-            if (found.isNotEmpty()) bottom.addView(quantityChips(found), Ui.flp(Ui.MATCH, Ui.WRAP))
+            // Quantités écrites dans l'étape, puis ingrédients cités sans leur quantité (« Öl
+            // zugeben ») avec celle de la liste des ingrédients : tout ce qu'il faut à cette étape.
+            val written = Quantities.find(step.text, recipe.allIngredients)
+            val cited = Quantities.usedIn(step.text, recipe.allIngredients).filterNot { Quantities.quantified(step.text, it) }
+            if (written.isNotEmpty() || cited.isNotEmpty()) bottom.addView(stepIngredients(written, cited), Ui.flp(Ui.MATCH, Ui.WRAP))
         }
         highlightNext(false)
         onSnapshot(a.snapshot)
@@ -204,27 +214,40 @@ class CookScreen(a: MainActivity, private val recipe: Recipe, startStep: Int) : 
         Ui.buttonIcon(nextBtn)?.color = if (on) Ui.ON_ACCENT else Ui.TEXT
     }
 
-    /** Quantités écrites dans l'étape, à peser d'un appui. */
-    private fun quantityChips(found: List<WeighTarget>): View {
+    /**
+     * Ingrédients de l'étape avec leur quantité. Ceux qui se pèsent (g, ml…) ouvrent la pesée d'un
+     * appui ; les autres (cuillères, pièces) sont un simple rappel.
+     */
+    private fun stepIngredients(written: List<WeighTarget>, cited: List<app.toque.core.recipes.Ingredient>): View {
         val box = Ui.vertical(c)
-        box.addView(Ui.label(c, tr("À peser"), Ui.TEXT3, 12f), Ui.lp(b = 8))
-        val row = Ui.horizontal(c)
-        for ((i, t) in found.take(4).withIndex()) {
-            val col = t.info?.color ?: Ui.COOL
+        box.addView(Ui.label(c, tr("Pour cette étape"), Ui.TEXT3, 12f), Ui.lp(b = 8))
+        val flow = app.toque.ui.FlowRow(c, Ui.u(10), Ui.u(8))
+        val weighable = written + cited.mapNotNull { ing -> Quantities.weighable(listOf(ing)).firstOrNull()?.second }
+        fun chip(label: String, color: Int?, onTap: (() -> Unit)?): View {
             val chip = Ui.horizontal(c)
             chip.setPadding(Ui.u(14), 0, Ui.u(16), 0)
             chip.minimumHeight = Ui.u(46)
-            chip.background = Ui.pressable(Ui.round(Ui.SURFACE, 23f, Ui.STROKE, 1.2f), 23f)
-            Ui.lift(chip, 1f)
-            chip.addView(View(c).apply { background = Ui.round(col, 8f, Ui.shade(col, 0.72f), 1.2f) },
+            chip.background = if (onTap != null) Ui.pressable(Ui.round(Ui.SURFACE, 23f, Ui.STROKE, 1.2f), 23f) else Ui.round(Ui.SURFACE2, 23f)
+            if (onTap != null) Ui.lift(chip, 1f)
+            val col = color ?: Ui.TEXT3
+            chip.addView(View(c).apply { background = if (color != null) Ui.round(col, 8f, Ui.shade(col, 0.72f), 1.2f) else Ui.round(0, 8f, col, 1.4f) },
                 LinearLayout.LayoutParams(Ui.u(16), Ui.u(16)).apply { rightMargin = Ui.u(9) })
-            chip.addView(Ui.text(c, WeighSession.format(t.amount, t.unit) + " " + t.unit.symbol + " " + t.label, 16f, Ui.TEXT, Ui.MEDIUM))
-            chip.isClickable = true
-            chip.tap { openWeigh(found, i) }
-            row.addView(chip, Ui.lp(Ui.WRAP, Ui.WRAP, r = 10))
+            chip.addView(Ui.text(c, label, 16f, Ui.TEXT, Ui.MEDIUM))
+            if (onTap != null) {
+                chip.addView(Icon(c, Icon.Kind.SCALE, Ui.COOL), LinearLayout.LayoutParams(Ui.u(17), Ui.u(17)).apply { leftMargin = Ui.u(8) })
+                chip.isClickable = true
+                chip.tap { onTap() }
+            }
+            return chip
         }
-        val sc = android.widget.HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(row) }
-        box.addView(sc)
+        for ((i, t) in written.withIndex()) {
+            flow.addView(chip(WeighSession.format(t.amount, t.unit) + " " + t.unit.symbol + " " + t.label, t.info?.color ?: Ui.COOL) { openWeigh(weighable, i) })
+        }
+        for (ing in cited) {
+            val k = Quantities.weighable(listOf(ing)).firstOrNull()?.second?.let { t -> weighable.indexOfFirst { it === t || (it.label == t.label && it.grams == t.grams) } } ?: -1
+            flow.addView(chip(ing.display, Ingredients.lookup(ing.name)?.color, if (k >= 0) ({ openWeigh(weighable, k) }) else null))
+        }
+        box.addView(flow, Ui.lp(Ui.MATCH, Ui.WRAP))
         return box
     }
 
@@ -482,6 +505,7 @@ class CookScreen(a: MainActivity, private val recipe: Recipe, startStep: Int) : 
         val count = series?.phases?.size ?: 1
         a.prefs.guidedRecipe = recipe.id
         a.prefs.guidedStep = first
+        a.prefs.guidedServings = if (recipe.servings != baseServings) recipe.servings else 0
         a.startJob(job, onHotConfirmed = { hotBlendOk = true }) { v ->
             if (v.ok) {
                 if (firstLaunchMs == 0L) firstLaunchMs = android.os.SystemClock.elapsedRealtime()

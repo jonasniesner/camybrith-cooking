@@ -8,9 +8,15 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import app.toque.core.i18n.I18n
 import app.toque.core.i18n.tr
+import app.toque.core.kitchenos.KitchenOs
+import app.toque.core.kitchenos.KosPick
+import app.toque.core.kitchenos.KosPicking
+import app.toque.core.recipes.Ingredient
 import app.toque.core.recipes.Ingredients
 import app.toque.core.recipes.McOnline
+import app.toque.core.recipes.Quantities
 import app.toque.core.recipes.Recipe
+import app.toque.core.recipes.Scaling
 import app.toque.core.recipes.Step
 import app.toque.recipes.Reviews
 import app.toque.ui.Icon
@@ -19,8 +25,13 @@ import app.toque.ui.MainActivity
 import app.toque.ui.Screen
 import app.toque.ui.Section
 import app.toque.ui.Ui
+import app.toque.ui.tap
 
-/** Fiche recette : photo et actions à gauche ; ingrédients, étapes et avis à droite, en onglets. */
+/**
+ * Fiche recette : photo et actions à gauche ; ingrédients, étapes et avis à droite, en onglets.
+ * Le nombre de personnes se change avant de cuisiner : quantités, étapes et pesées suivent. Pour
+ * une recette Kitchen OS, les ingrédients sont rangés par emplacement (liste de prélèvement).
+ */
 class RecipeScreen(a: MainActivity, private val recipe: Recipe) : Screen(a) {
     override val title = recipe.title
     override val section = Section.RECIPES
@@ -31,6 +42,14 @@ class RecipeScreen(a: MainActivity, private val recipe: Recipe) : Screen(a) {
     private lateinit var pane: FrameLayout
     private var tab = 0
     private val panes = HashMap<Int, View>()
+    /** Personnes choisies (celles de la recette au départ). */
+    private var servings = recipe.servings
+    /** La recette pour [servings] personnes. */
+    private var shown = recipe
+    private var servingsLabel: TextView? = null
+    /** Liste de prélèvement Kitchen OS : null tant qu'elle n'est pas arrivée. */
+    private var picking: KosPicking? = null
+    private var pickingInfo = ""
 
     override fun build(): View {
         val root = Ui.horizontal(c, Gravity.TOP)
@@ -53,7 +72,7 @@ class RecipeScreen(a: MainActivity, private val recipe: Recipe) : Screen(a) {
 
         val meta = Ui.horizontal(c)
         if (recipe.totalMinutes > 0) meta.addView(Ui.chip(c, Ui.minutes(recipe.totalMinutes), Icon.Kind.CLOCK), Ui.lp(Ui.WRAP, Ui.WRAP, r = 7))
-        if (recipe.servings > 0) meta.addView(Ui.chip(c, tr("%d pers.", recipe.servings), Icon.Kind.PLATE), Ui.lp(Ui.WRAP, Ui.WRAP, r = 7))
+        if (recipe.servings > 0) meta.addView(servingsStepper(), Ui.lp(Ui.WRAP, Ui.WRAP, r = 7))
         meta.addView(Ui.chip(c, when (recipe.difficulty) { 1 -> tr("Facile"); 2 -> tr("Moyen"); else -> tr("Difficile") }, Icon.Kind.STAR))
         left.addView(meta, Ui.lp(t = 12))
 
@@ -67,7 +86,7 @@ class RecipeScreen(a: MainActivity, private val recipe: Recipe) : Screen(a) {
 
         val actions = Ui.horizontal(c)
         actions.addView(Ui.button(c, tr("Cuisiner"), Ui.Style.PRIMARY, Icon.Kind.PLAY, height = 60, textSize = 20f) {
-            a.push(CookScreen(a, recipe, 0))
+            cook()
         }, LinearLayout.LayoutParams(0, Ui.WRAP, 1f).apply { rightMargin = Ui.u(10) })
         favButton = Ui.button(c, "", Ui.Style.SECONDARY, Icon.Kind.STAR, height = 60, textSize = 22f) { toggleFavorite() }
         favButton.contentDescription = tr("Favori")
@@ -86,6 +105,7 @@ class RecipeScreen(a: MainActivity, private val recipe: Recipe) : Screen(a) {
         root.addView(right, LinearLayout.LayoutParams(0, Ui.MATCH, 0.6f))
         showTab(if (recipe.ingredients.isEmpty()) 1 else 0)
         refreshFavorite()
+        loadPicking()
         return root
     }
 
@@ -94,7 +114,7 @@ class RecipeScreen(a: MainActivity, private val recipe: Recipe) : Screen(a) {
         tabs.removeAllViews()
         val opts = mutableListOf<Pair<Icon.Kind?, String>>(
             Icon.Kind.BOOK to tr("Ingrédients"),
-            Icon.Kind.POT to tr("Étapes (%d)", recipe.steps.size),
+            Icon.Kind.POT to tr("Étapes (%d)", shown.steps.size),
         )
         val withReviews = McOnline.apiIdOf(recipe.id) != null
         if (withReviews) opts += Icon.Kind.STAR to tr("Avis")
@@ -111,33 +131,171 @@ class RecipeScreen(a: MainActivity, private val recipe: Recipe) : Screen(a) {
         pane.addView(v, Ui.flp())
     }
 
+    private fun cook() {
+        a.prefs.guidedServings = if (servings != recipe.servings) servings else 0
+        a.push(CookScreen(a, shown, 0, recipe.servings))
+    }
+
+    /** − 2 pers. + : change les quantités de toute la recette. */
+    private fun servingsStepper(): View {
+        val row = Ui.horizontal(c, Gravity.CENTER_VERTICAL)
+        row.background = Ui.round(Ui.SURFACE2, 40f)
+        fun btn(kind: Icon.Kind, delta: Int, desc: String): View {
+            val b = FrameLayout(c)
+            b.background = Ui.pressable(Ui.round(0, 20f), 20f)
+            b.addView(Icon(c, kind, Ui.TEXT).apply { strokeWidth = 2.2f }, Ui.flp(Ui.u(16), Ui.u(16), Gravity.CENTER))
+            b.isClickable = true
+            b.contentDescription = desc
+            b.tap { setServings(servings + delta) }
+            return b
+        }
+        row.addView(btn(Icon.Kind.MINUS, -1, tr("Moins de personnes")), LinearLayout.LayoutParams(Ui.u(40), Ui.u(40)))
+        val label = Ui.text(c, "", 15f, Ui.TEXT2, Ui.MEDIUM).apply { gravity = Gravity.CENTER }
+        servingsLabel = label
+        row.addView(label, Ui.lp(Ui.WRAP, Ui.WRAP))
+        row.addView(btn(Icon.Kind.PLUS, 1, tr("Plus de personnes")), LinearLayout.LayoutParams(Ui.u(40), Ui.u(40)))
+        refreshServings()
+        return row
+    }
+
+    private fun setServings(n: Int) {
+        val v = n.coerceIn(1, maxOf(Scaling.MAX_SERVINGS, recipe.servings))
+        if (v == servings) return
+        servings = v
+        shown = Scaling.scaled(recipe, v)
+        refreshServings()
+        panes.remove(0)
+        panes.remove(1)
+        showTab(tab)
+    }
+
+    private fun refreshServings() {
+        val l = servingsLabel ?: return
+        l.text = tr("%d pers.", servings)
+        l.setTextColor(if (servings != recipe.servings) Ui.ACCENT else Ui.TEXT2)
+    }
+
     private fun ingredientsPane(): View {
         val ing = Ui.vertical(c)
         ing.setPadding(Ui.u(22), Ui.u(12), Ui.u(22), Ui.u(18))
-        for (g in recipe.ingredients) {
-            if (g.title.isNotBlank()) ing.addView(Ui.label(c, g.title, Ui.ACCENT, 12.5f), Ui.lp(t = 14, b = 2))
-            for (i in g.items) {
-                val row = Ui.horizontal(c, Gravity.CENTER_VERTICAL)
-                val col = Ingredients.lookup(i.name)?.color
-                val dot = View(c)
-                dot.background = if (col != null) Ui.round(col, 7f, Ui.shade(col, 0.72f), 1.2f) else Ui.round(0, 7f, Ui.TEXT3, 1.4f)
-                row.addView(dot, LinearLayout.LayoutParams(Ui.u(14), Ui.u(14)).apply { rightMargin = Ui.u(12) })
-                val qty = listOf(i.qty, i.unit).filter { it.isNotBlank() }.joinToString(" ")
-                if (qty.isNotEmpty()) row.addView(Ui.text(c, qty, 17f, Ui.TEXT, Ui.MEDIUM), Ui.lp(Ui.WRAP, Ui.WRAP, r = 8))
-                row.addView(Ui.text(c, i.name + if (i.note.isNotBlank()) ", " + i.note else "", 17f, Ui.TEXT).apply { setLineSpacing(0f, 1.1f) },
-                    LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
-                ing.addView(row, Ui.lp(t = 10))
-                ing.addView(Ui.divider(c), Ui.lp(Ui.MATCH, Math.max(1, Ui.u(1)), t = 10))
+        if (servings != recipe.servings) {
+            ing.addView(Ui.text(c, tr("Quantités pour %d personnes (recette prévue pour %d). Les temps de cuisson ne changent pas.", servings, recipe.servings),
+                14.5f, Ui.ACCENT).apply { setLineSpacing(0f, 1.1f) }, Ui.lp(t = 6, b = 4))
+        }
+        val p = picking
+        if (p != null) {
+            pickingList(ing, p)
+        } else {
+            if (pickingInfo.isNotEmpty()) ing.addView(Ui.text(c, pickingInfo, 14.5f, Ui.TEXT3), Ui.lp(t = 6, b = 2))
+            for (g in shown.ingredients) {
+                if (g.title.isNotBlank()) ing.addView(Ui.label(c, g.title, Ui.ACCENT, 12.5f), Ui.lp(t = 14, b = 2))
+                for (i in g.items) addIngredient(ing, i, null)
             }
         }
         if (recipe.ingredients.isEmpty()) ing.addView(Ui.text(c, tr("Pas de liste d'ingrédients."), 16f, Ui.TEXT3), Ui.lp(t = 8))
         return Ui.scroll(c, ing)
     }
 
+    /** Une ligne d'ingrédient : pastille de couleur, quantité, nom ; [sub] dessous (où le prendre). */
+    private fun addIngredient(box: LinearLayout, i: Ingredient, sub: View?) {
+        val row = Ui.horizontal(c, Gravity.CENTER_VERTICAL)
+        val col = Ingredients.lookup(i.name)?.color
+        val dot = View(c)
+        dot.background = if (col != null) Ui.round(col, 7f, Ui.shade(col, 0.72f), 1.2f) else Ui.round(0, 7f, Ui.TEXT3, 1.4f)
+        row.addView(dot, LinearLayout.LayoutParams(Ui.u(14), Ui.u(14)).apply { rightMargin = Ui.u(12) })
+        val qty = listOf(i.qty, i.unit).filter { it.isNotBlank() }.joinToString(" ")
+        if (qty.isNotEmpty()) row.addView(Ui.text(c, qty, 17f, Ui.TEXT, Ui.MEDIUM), Ui.lp(Ui.WRAP, Ui.WRAP, r = 8))
+        row.addView(Ui.text(c, i.name + if (i.note.isNotBlank()) ", " + i.note else "", 17f, Ui.TEXT).apply { setLineSpacing(0f, 1.1f) },
+            LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+        box.addView(row, Ui.lp(t = 10))
+        if (sub != null) box.addView(sub, Ui.lp(l = 26, t = 3))
+        box.addView(Ui.divider(c), Ui.lp(Ui.MATCH, Math.max(1, Ui.u(1)), t = 10))
+    }
+
+    // ------------------------------------------------------------------ Kitchen OS : où prendre quoi
+
+    private fun loadPicking() {
+        if (!recipe.id.startsWith(KitchenOs.RECIPE_PREFIX)) return
+        val kos = a.app.kitchenOs
+        if (!kos.configured) return
+        pickingInfo = tr("Recherche des emplacements dans Kitchen OS…")
+        refreshIngredients()
+        val slug = java.net.URLEncoder.encode(KitchenOs.recipeSlug(recipe.id), "UTF-8")
+        kos.get("/api/recipes/$slug") { r ->
+            r.onSuccess { recipeText ->
+                kos.post("/api/picking-list", KitchenOs.pickingBody(recipe.id)) { p ->
+                    p.onSuccess { text ->
+                        picking = runCatching { KitchenOs.parsePicking(recipeText, text) }.getOrNull()
+                        pickingInfo = if (picking == null) tr("Emplacements indisponibles") else ""
+                        refreshIngredients()
+                    }.onFailure { e -> pickingFailed(e) }
+                }
+            }.onFailure { e -> pickingFailed(e) }
+        }
+    }
+
+    private fun pickingFailed(e: Throwable) {
+        pickingInfo = tr("Emplacements indisponibles : %s", e.message ?: "")
+        refreshIngredients()
+    }
+
+    private fun refreshIngredients() {
+        panes.remove(0)
+        if (tab == 0 && ::pane.isInitialized) showTab(0)
+    }
+
+    /** Ingrédients par emplacement, dans l'ordre du parcours ; puis ce qui manque et ce qui n'est pas rangé. */
+    private fun pickingList(box: LinearLayout, p: KosPicking) {
+        val items = shown.allIngredients
+        val today = StockScreen.today()
+        val placed = HashSet<Int>()
+        fun ingredientOf(pick: KosPick): Ingredient =
+            items.getOrNull(pick.ingredient) ?: Ingredient(name = listOf(pick.quantity, pick.product).filter { it.isNotBlank() }.joinToString(" "))
+        fun section(label: String, color: Int, icon: Icon.Kind) {
+            val head = Ui.horizontal(c, Gravity.CENTER_VERTICAL)
+            head.addView(Icon(c, icon, color), LinearLayout.LayoutParams(Ui.u(18), Ui.u(18)).apply { rightMargin = Ui.u(8) })
+            head.addView(Ui.label(c, label, color, 13f))
+            box.addView(head, Ui.lp(t = 18, b = 2))
+        }
+        for (g in p.groups) {
+            section(g.label, Ui.ACCENT, Icon.Kind.JAR)
+            for (pick in g.picks) {
+                if (pick.ingredient >= 0) placed += pick.ingredient
+                addIngredient(box, ingredientOf(pick), pickInfo(pick, today))
+            }
+        }
+        if (p.missing.isNotEmpty()) {
+            section(tr("Pas en stock"), Ui.WARN, Icon.Kind.WARNING)
+            for (pick in p.missing) {
+                if (pick.ingredient >= 0) placed += pick.ingredient
+                addIngredient(box, ingredientOf(pick), null)
+            }
+        }
+        val rest = items.withIndex().filter { it.index !in placed }
+        if (rest.isNotEmpty()) {
+            section(tr("Sans emplacement"), Ui.TEXT3, Icon.Kind.BOOK)
+            for ((_, i) in rest) addIngredient(box, i, null)
+        }
+    }
+
+    /** « Zwiebeln Gelb, Netz · K-0003 · dans 15 jours » sous l'ingrédient. */
+    private fun pickInfo(pick: KosPick, today: Long): View {
+        val row = Ui.horizontal(c, Gravity.CENTER_VERTICAL)
+        val parts = ArrayList<String>()
+        parts += pick.product
+        if (pick.batch.isNotEmpty()) parts += pick.batch
+        if (pick.opened) parts += tr("entamé")
+        if (pick.severalUnits) parts += tr("plusieurs unités en stock")
+        row.addView(Ui.text(c, parts.joinToString(" · "), 14f, Ui.TEXT2).apply { setLineSpacing(0f, 1.08f) }, LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+        val (due, color, bg) = StockScreen.due(pick.mhd, today)
+        if (due.isNotEmpty()) row.addView(Ui.chip(c, due, Icon.Kind.CLOCK, color, bg, 13f), Ui.lp(Ui.WRAP, Ui.WRAP, l = 8))
+        return row
+    }
+
     private fun stepsPane(): View {
         val steps = Ui.vertical(c)
         steps.setPadding(Ui.u(22), Ui.u(8), Ui.u(22), Ui.u(18))
-        for ((i, s) in recipe.steps.withIndex()) steps.addView(stepRow(i, s), Ui.lp(t = 14))
+        for ((i, s) in shown.steps.withIndex()) steps.addView(stepRow(i, s), Ui.lp(t = 14))
         return Ui.scroll(c, steps)
     }
 
@@ -235,6 +393,10 @@ class RecipeScreen(a: MainActivity, private val recipe: Recipe) : Screen(a) {
         row.addView(num, LinearLayout.LayoutParams(Ui.u(32), Ui.u(32)).apply { rightMargin = Ui.u(14) })
         val col = Ui.vertical(c)
         if (s.text.isNotBlank()) col.addView(Ui.text(c, s.text, 17f, Ui.TEXT).apply { setLineSpacing(0f, 1.18f) })
+        // Ce qu'il faut à l'étape, quand le texte ne donne pas les quantités.
+        val cited = Quantities.usedIn(s.text, shown.allIngredients).filterNot { Quantities.quantified(s.text, it) }
+        if (cited.isNotEmpty()) col.addView(Ui.text(c, cited.joinToString("  ·  ") { it.display }, 14.5f, Ui.TEXT2)
+            .apply { setLineSpacing(0f, 1.1f) }, Ui.lp(t = 5))
         val chips = Ui.horizontal(c)
         s.weigh?.let { chips.addView(Ui.chip(c, tr("Peser %d g", it.grams), Icon.Kind.SCALE, Ui.COOL, Ui.COOL_SOFT, size = 14f), Ui.lp(Ui.WRAP, Ui.WRAP, r = 8)) }
         s.machine?.let { m ->
@@ -263,7 +425,7 @@ class RecipeScreen(a: MainActivity, private val recipe: Recipe) : Screen(a) {
     }
 
     override fun onKnobPress(): Boolean {
-        a.push(CookScreen(a, recipe, 0))
+        cook()
         return true
     }
 }

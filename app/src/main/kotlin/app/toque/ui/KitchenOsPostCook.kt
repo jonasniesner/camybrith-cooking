@@ -15,10 +15,10 @@ import app.toque.core.kitchenos.KitchenOs
  * nouvelle version de l'appli.
  */
 object KitchenOsPostCook {
-    fun report(a: MainActivity, recipeId: String, weighedGrams: Map<String, Int>, durationS: Int?) {
+    fun report(a: MainActivity, recipeId: String, weighedGrams: Map<String, Int>, durationS: Int?, servingsScale: Double = 1.0) {
         val kos = a.app.kitchenOs
         if (!kos.configured) return
-        kos.post("/webhooks/toque/cook-finished", KitchenOs.cookFinishedBody(recipeId, weighedGrams, durationS)) { r ->
+        kos.post("/webhooks/toque/cook-finished", KitchenOs.cookFinishedBody(recipeId, weighedGrams, durationS, servingsScale)) { r ->
             r.onSuccess { text ->
                 val path = runCatching { KitchenOs.parsePostCookPath(text) }.getOrNull() ?: return@onSuccess
                 if (a.prefs.kosPostCook && !a.isFinishing && !a.overlayShown) show(a, kos.kioskUrl(path))

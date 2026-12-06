@@ -153,18 +153,6 @@ class StockScreen(a: MainActivity) : Screen(a) {
         return card
     }
 
-    /** Texte, couleur et fond de la pastille de date limite. */
-    private fun due(mhd: String, today: Long): Triple<String, Int, Int> {
-        val d = KitchenOs.daysLeft(mhd, today) ?: return Triple("", 0, 0)
-        return when {
-            d < 0 -> Triple(tr("périmé depuis %d j", -d), Ui.DANGER, Ui.DANGER_SOFT)
-            d == 0L -> Triple(tr("aujourd'hui"), Ui.DANGER, Ui.DANGER_SOFT)
-            d == 1L -> Triple(tr("demain"), Ui.WARN, Ui.WARN_SOFT)
-            d <= 4 -> Triple(tr("dans %d jours", d), Ui.WARN, Ui.WARN_SOFT)
-            else -> Triple(tr("dans %d jours", d), Ui.TEXT2, Ui.SURFACE2)
-        }
-    }
-
     private fun actions(b: KosBatch, today: Long) {
         val card = Ui.card(c, 24f)
         card.setPadding(Ui.u(26), Ui.u(22), Ui.u(26), Ui.u(22))
@@ -190,8 +178,22 @@ class StockScreen(a: MainActivity) : Screen(a) {
         a.showOverlay(card, 560)
     }
 
-    private fun today(): Long {
-        val cal = Calendar.getInstance()
-        return KitchenOs.epochDay(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH))
+    companion object {
+        /** Texte, couleur et fond de la pastille de date limite. */
+        fun due(mhd: String, today: Long): Triple<String, Int, Int> {
+            val d = KitchenOs.daysLeft(mhd, today) ?: return Triple("", 0, 0)
+            return when {
+                d < 0 -> Triple(tr("périmé depuis %d j", -d), Ui.DANGER, Ui.DANGER_SOFT)
+                d == 0L -> Triple(tr("aujourd'hui"), Ui.DANGER, Ui.DANGER_SOFT)
+                d == 1L -> Triple(tr("demain"), Ui.WARN, Ui.WARN_SOFT)
+                d <= 4 -> Triple(tr("dans %d jours", d), Ui.WARN, Ui.WARN_SOFT)
+                else -> Triple(tr("dans %d jours", d), Ui.TEXT2, Ui.SURFACE2)
+            }
+        }
+
+        fun today(): Long {
+            val cal = Calendar.getInstance()
+            return KitchenOs.epochDay(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH))
+        }
     }
 }

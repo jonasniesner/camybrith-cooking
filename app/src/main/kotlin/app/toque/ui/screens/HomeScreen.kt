@@ -171,7 +171,8 @@ class HomeScreen(a: MainActivity) : Screen(a) {
             return
         }
         a.open(Section.RECIPES)
-        a.push(CookScreen(a, r, a.prefs.guidedStep))
+        // Recette reprise avec le nombre de personnes choisi au départ.
+        a.push(CookScreen(a, app.toque.core.recipes.Scaling.scaled(r, a.prefs.guidedServings), a.prefs.guidedStep, r.servings))
     }
 
     private fun refreshClock() {

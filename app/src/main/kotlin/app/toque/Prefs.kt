@@ -345,6 +345,13 @@ class Prefs(context: Context) {
             p.edit().putInt("guidedStep", v).commit()
         }
 
+    /** Personnes choisies pour la recette guidée en cours (0 : celles de la recette). */
+    var guidedServings: Int
+        get() = p.getInt("guidedServings", 0)
+        set(v) {
+            p.edit().putInt("guidedServings", v).commit()
+        }
+
     companion object {
         fun isR818Board(): Boolean = try {
             val hw = android.os.Build.HARDWARE.lowercase()

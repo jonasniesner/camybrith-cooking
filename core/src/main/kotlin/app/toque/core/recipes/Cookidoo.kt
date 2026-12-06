@@ -413,6 +413,10 @@ object Cookidoo {
         "c. à soupe", "c. à café", "c.à.s.", "c.à.c.", "cuil. à soupe", "cuil. à café",
         "kg", "g", "ml", "cl", "dl", "l", "pincées", "pincée", "gousses", "gousse", "brins", "brin",
         "tranches", "tranche", "feuilles", "feuille", "boîtes", "boîte", "sachets", "sachet", "filet", "noix", "botte",
+        // Recettes allemandes et anglaises (Kitchen OS, Thermomix).
+        "EL", "TL", "Stk.", "Stk", "Stück", "Zehen", "Zehe", "Stangen", "Stange", "Prisen", "Prise", "Spritzer", "Bund",
+        "Dosen", "Dose", "Packungen", "Packung", "Scheiben", "Scheibe", "Becher", "Gläser", "Glas",
+        "tbsp", "tsp", "pcs", "pc", "cloves", "clove", "stalks", "stalk", "pinch", "splash",
     )
 
     fun ingredient(line: String): Ingredient {
