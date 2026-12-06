@@ -133,6 +133,8 @@ class SmartConfig(
 /** Sous-vide : compte à rebours envoyé pendant le préchauffage (appli d'origine : 1 h) et durée maximale. */
 private const val PREHEAT_COUNTDOWN_S = 3600
 private const val PREHEAT_MAX_MS = 3_600_000L
+/** Montée en température d'une étape manuelle : au-delà, le minuteur part quand même. */
+private const val HEAT_UP_MAX_MS = 20 * 60_000L
 
 /** Cœur de pilotage du Smart. Un seul fil d'exécution doit l'appeler, [tick] toutes les 200 ms. */
 class SmartController(private val clock: Clock, var config: SmartConfig = SmartConfig()) : MachineCore {
@@ -749,9 +751,14 @@ class SmartController(private val clock: Clock, var config: SmartConfig = SmartC
                 }
                 if (j.preheating) {
                     j.preheatElapsed += dt
-                    if (j.preheatElapsed >= j.spec.preheatDurationMs) {
+                    val until = j.spec.preheatUntilC
+                    val actual = latest?.actualTemperature ?: 0
+                    val over = if (until > 0) actual >= 37 && actual >= until || j.preheatElapsed >= HEAT_UP_MAX_MS
+                        else j.preheatElapsed >= j.spec.preheatDurationMs
+                    if (over) {
                         j.preheating = false
-                        diag("préchauffage terminé après ${j.preheatElapsed / 1000} s")
+                        diag(if (until > 0) "montée en température terminée à $actual °C après ${j.preheatElapsed / 1000} s"
+                            else "préchauffage terminé après ${j.preheatElapsed / 1000} s")
                         startRun(j, now)
                         emit(EventType.PREHEAT_DONE, j.spec.label)
                     }
@@ -816,6 +823,10 @@ class SmartController(private val clock: Clock, var config: SmartConfig = SmartC
             val target = TemperatureTable.SMART.celsius(TemperatureTable.SMART.levelAtMost(spec.exactTemperatureC))
             val actual = latest?.actualTemperature ?: 0
             return !(actual >= 37 && actual >= target)
+        }
+        if (spec.preheatUntilC > 0) {
+            val actual = latest?.actualTemperature ?: 0
+            return !(actual >= 37 && actual >= spec.preheatUntilC)
         }
         return spec.preheat && spec.preheatDurationMs > 0L
     }

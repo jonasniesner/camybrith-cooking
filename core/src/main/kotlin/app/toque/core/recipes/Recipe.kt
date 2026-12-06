@@ -65,7 +65,12 @@ data class StepMachine(
     val accessory: Accessory = Accessory.BLADE,
     /** Turbo : nombre d'impulsions conseillées. */
     val pulses: Int = 0,
+    /** Mode manuel chauffé : le minuteur démarre quand le bol atteint cette température (°C), 0 = tout de suite. */
+    val timerFromC: Int = 0,
 ) {
+    /** Le minuteur attend que le bol soit chaud. */
+    val waitsForHeat: Boolean get() = program == StepProgram.MANUAL && tempC > 0 && timerFromC > 0
+
     /** Niveau dans la table du robot piloté (les recettes sont en °C). */
     val temperatureLevel: Int get() = TemperatureTable.current.levelAtMost(tempC)
 
@@ -86,6 +91,7 @@ data class StepMachine(
                 append(" · ").append(tr("vitesse %d", speed))
                 if (reverse) append(" · ").append(tr("inverse"))
                 if (accessory == Accessory.WHISK) append(" · ").append(tr("fouet"))
+                if (waitsForHeat) append(" · ").append(tr("minuteur dès %d °C", timerFromC))
             }
         }
 
@@ -97,7 +103,7 @@ data class StepMachine(
                 speed, temperatureLevel,
                 if (reverse) Direction.COUNTER_CLOCKWISE else Direction.CLOCKWISE,
                 ms, accessory, hotBlendConfirmed, label,
-            )
+            ).let { if (waitsForHeat) it.copy(preheat = true, preheatDurationMs = 0L, preheatUntilC = timerFromC) else it }
             StepProgram.KNEAD -> Programs.knead(ms).copy(label = label)
             StepProgram.STEAM -> Programs.steam(ms).copy(label = label)
             StepProgram.TOAST -> (if (tempC > 0) Programs.toast(ms, temperatureLevel) else Programs.toast(ms)).copy(label = label)
@@ -200,7 +206,7 @@ object RecipeCodec {
                     "program" to mc.program.key, "seconds" to mc.seconds, "speed" to mc.speed,
                     "tempC" to mc.tempC, "reverse" to mc.reverse,
                     "accessory" to mc.accessory.name.lowercase(), "pulses" to mc.pulses,
-                )
+                ).also { if (mc.timerFromC > 0) it["timerFromC"] = mc.timerFromC }
             }
             s.weigh?.let { w -> m["weigh"] = linkedMapOf("label" to w.label, "grams" to w.grams) }
             if (s.needsReview) m["needsReview"] = true
@@ -274,6 +280,7 @@ object RecipeCodec {
             reverse = m.bool("reverse") ?: false,
             accessory = acc,
             pulses = (m.int("pulses") ?: 0).coerceAtLeast(0),
+            timerFromC = (m.int("timerFromC") ?: 0).coerceAtLeast(0),
         )
     }
 

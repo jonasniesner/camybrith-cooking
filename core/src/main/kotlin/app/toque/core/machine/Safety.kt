@@ -64,6 +64,8 @@ data class JobSpec(
     val preheat: Boolean = false,
     /** Durée fixe du préchauffage (ms), 0 pour un préchauffage jusqu'à la température cible. */
     val preheatDurationMs: Long = 0L,
+    /** Mode manuel : le minuteur ne part qu'une fois le bol à cette température (°C), 0 sinon. */
+    val preheatUntilC: Int = 0,
 )
 
 /** Raison précise d'un refus, affichable telle quelle. */

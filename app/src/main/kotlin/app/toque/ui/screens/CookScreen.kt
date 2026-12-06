@@ -534,7 +534,7 @@ class CookScreen(
         val n = chainLength(first)
         if (n == 0) return null
         val machines = (first..first + n).map { recipe.steps[it].machine ?: return null }
-        if (machines.any { it.program != StepProgram.MANUAL || it.accessory != machines[0].accessory }) return null
+        if (machines.any { it.program != StepProgram.MANUAL || it.accessory != machines[0].accessory || it.waitsForHeat }) return null
         val phases = machines.map { it.toJob("", hotBlendOk)?.phases?.singleOrNull() ?: return null }
         val spec = JobSpec(
             kind = JobKind.MANUAL,
@@ -556,7 +556,7 @@ class CookScreen(
         val s = recipe.steps.getOrNull(i) ?: return false
         val m = s.machine ?: return false
         val prev = recipe.steps.getOrNull(i - 1)?.machine ?: return false
-        return m.program != StepProgram.TURBO && prev.program != StepProgram.TURBO && s.weigh == null &&
+        return m.program != StepProgram.TURBO && prev.program != StepProgram.TURBO && s.weigh == null && !m.waitsForHeat &&
             (s.text.isBlank() || s.text == m.summary) && m.violations().isEmpty()
     }
 
@@ -614,6 +614,8 @@ class CookScreen(
             ps.text = when (s.state) {
                 JobState.RUNNING, JobState.STARTING -> when {
                     s.preheating && s.preheatRemainingMs > 0L -> tr("Préchauffage… reste %s", Ui.clock(s.preheatRemainingMs))
+                    s.preheating && m.waitsForHeat ->
+                        tr("Montée à %d °C, puis %s", m.timerFromC, Ui.clock(m.seconds * 1000L))
                     s.preheating -> tr("Préchauffage…")
                     else -> tr("En cours… reste %s", Ui.clock(s.remainingMs))
                 }

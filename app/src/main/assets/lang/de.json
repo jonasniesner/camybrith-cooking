@@ -825,5 +825,7 @@
   "Emplacements indisponibles : %s": "Lagerorte nicht verfügbar: %s",
   "Pas en stock": "Nicht im Vorrat",
   "plusieurs unités en stock": "mehrere Packungen im Vorrat",
-  "actuellement %s": "aktuell %s"
+  "actuellement %s": "aktuell %s",
+  "minuteur dès %d °C": "Timer ab %d °C",
+  "Montée à %d °C, puis %s": "Aufheizen auf %d °C, dann %s"
 }

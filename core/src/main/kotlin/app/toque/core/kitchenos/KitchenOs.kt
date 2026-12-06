@@ -156,6 +156,8 @@ object KitchenOs {
             "program" to "manuel", "seconds" to seconds.toLong(), "speed" to speeds.last().toLong(),
             "tempC" to ((p["temp_c"] as? Number)?.toLong() ?: 0L), "reverse" to (p["reverse"] == true),
         )
+        // Kitchen OS : « timer_from_c » = le temps de l'étape ne compte qu'une fois le bol à cette température.
+        (p["timer_from_c"] as? Number)?.toLong()?.takeIf { it > 0 }?.let { machine["timerFromC"] = it }
         return machine to notes
     }
 

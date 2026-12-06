@@ -825,5 +825,7 @@
   "Emplacements indisponibles : %s": "Ubicaciones no disponibles: %s",
   "Pas en stock": "Sin existencias",
   "plusieurs unités en stock": "varias unidades en stock",
-  "actuellement %s": "ahora %s"
+  "actuellement %s": "ahora %s",
+  "minuteur dès %d °C": "temporizador desde %d °C",
+  "Montée à %d °C, puis %s": "Calentando a %d °C, luego %s"
 }
