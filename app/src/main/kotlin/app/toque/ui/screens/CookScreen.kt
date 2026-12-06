@@ -385,6 +385,8 @@ class CookScreen(
                 line(Icon.Kind.BOLT, tr("Impulsions"), if (m.pulses > 0) "× ${m.pulses}" else tr("au besoin"))
             } else {
                 line(Icon.Kind.CLOCK, tr("Durée"), Ui.duration(m.seconds))
+                // Le temps ne compte qu'une fois le bol chaud : le dire avant le départ.
+                if (m.waitsForHeat) line(Icon.Kind.TIMER, tr("Minuteur"), tr("dès %d °C", m.timerFromC), Ui.tempColor(m.timerFromC))
                 if (m.program == StepProgram.MANUAL) {
                     val actual = if (m.tempC > 0) Ui.text(c, "", 14.5f, Ui.TEXT2, Ui.MEDIUM).apply { visibility = View.GONE } else null
                     actualTemp = actual

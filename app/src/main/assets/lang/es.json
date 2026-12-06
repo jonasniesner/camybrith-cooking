@@ -827,5 +827,7 @@
   "plusieurs unités en stock": "varias unidades en stock",
   "actuellement %s": "ahora %s",
   "minuteur dès %d °C": "temporizador desde %d °C",
-  "Montée à %d °C, puis %s": "Calentando a %d °C, luego %s"
+  "Montée à %d °C, puis %s": "Calentando a %d °C, luego %s",
+  "dès %d °C": "desde %d °C",
+  "Minuteur": "Temporizador"
 }

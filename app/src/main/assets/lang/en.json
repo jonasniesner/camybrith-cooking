@@ -827,5 +827,7 @@
   "plusieurs unités en stock": "several units in stock",
   "actuellement %s": "currently %s",
   "minuteur dès %d °C": "timer from %d °C",
-  "Montée à %d °C, puis %s": "Heating to %d °C, then %s"
+  "Montée à %d °C, puis %s": "Heating to %d °C, then %s",
+  "dès %d °C": "from %d °C",
+  "Minuteur": "Timer"
 }
