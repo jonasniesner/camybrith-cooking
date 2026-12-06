@@ -824,5 +824,6 @@
   "Emplacements indisponibles": "Ubicaciones no disponibles",
   "Emplacements indisponibles : %s": "Ubicaciones no disponibles: %s",
   "Pas en stock": "Sin existencias",
-  "plusieurs unités en stock": "varias unidades en stock"
+  "plusieurs unités en stock": "varias unidades en stock",
+  "actuellement %s": "ahora %s"
 }

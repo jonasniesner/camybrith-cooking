@@ -323,11 +323,14 @@ class CookScreen(
     private var turboBtn: HoldButton? = null
     private var reviewBtn: View? = null
     private var panelState: TextView? = null
+    /** Température réelle du bol, sous la température demandée, pendant que l'étape chauffe. */
+    private var actualTemp: TextView? = null
 
     private fun buildPanel(compact: Boolean = false) {
         panel.removeAllViews()
         turboBtn = null
         reviewBtn = null
+        actualTemp = null
         val m = recipe.steps[index].machine
         if (m == null) {
             val box = Ui.vertical(c, Gravity.CENTER)
@@ -366,12 +369,15 @@ class CookScreen(
             panel.addView(head)
 
             val grid = Ui.vertical(c)
-            fun line(icon: Icon.Kind, label: String, value: String, color: Int = Ui.TEXT) {
+            fun line(icon: Icon.Kind, label: String, value: String, color: Int = Ui.TEXT, under: TextView? = null) {
                 val r = Ui.horizontal(c)
                 r.setPadding(0, Ui.u(9), 0, Ui.u(9))
                 r.addView(Icon(c, icon, Ui.TEXT2), LinearLayout.LayoutParams(Ui.u(20), Ui.u(20)).apply { rightMargin = Ui.u(10) })
                 r.addView(Ui.text(c, label, 15.5f, Ui.TEXT2), LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
-                r.addView(Ui.text(c, value, 25f, color, Ui.LIGHT))
+                val v = Ui.vertical(c, Gravity.END)
+                v.addView(Ui.text(c, value, 25f, color, Ui.LIGHT))
+                if (under != null) v.addView(under)
+                r.addView(v)
                 if (grid.childCount > 0) grid.addView(Ui.divider(c))
                 grid.addView(r)
             }
@@ -380,8 +386,10 @@ class CookScreen(
             } else {
                 line(Icon.Kind.CLOCK, tr("Durée"), Ui.duration(m.seconds))
                 if (m.program == StepProgram.MANUAL) {
+                    val actual = if (m.tempC > 0) Ui.text(c, "", 14.5f, Ui.TEXT2, Ui.MEDIUM).apply { visibility = View.GONE } else null
+                    actualTemp = actual
                     line(Icon.Kind.THERMO, tr("Température"), if (m.tempC > 0) "${TemperatureTable.current.celsius(m.temperatureLevel)} °C" else "—",
-                        if (m.tempC > 0) Ui.tempColor(m.tempC) else Ui.TEXT2)
+                        if (m.tempC > 0) Ui.tempColor(m.tempC) else Ui.TEXT2, actual)
                     line(Icon.Kind.SPEED, tr("Vitesse"), "${m.speed}")
                     if (m.reverse) line(Icon.Kind.REVERSE, tr("Sens"), tr("Inverse"), Ui.COOL)
                     if (m.accessory == Accessory.WHISK) line(Icon.Kind.WHISK, tr("Accessoire"), Accessory.WHISK.label, Ui.WARN)
@@ -590,6 +598,15 @@ class CookScreen(
             } else {
                 ps.setTextColor(Ui.WARN)
                 ps.text = panelInfo
+            }
+        }
+        actualTemp?.let { t ->
+            // Pendant que l'étape tourne : où en est le bol par rapport à la température demandée.
+            val show = mine && s.state != JobState.FINISHED && s.state != JobState.ABORTED
+            t.visibility = if (show) View.VISIBLE else View.GONE
+            if (show) {
+                t.text = tr("actuellement %s", MainActivity.bowlTemperature(a, s))
+                t.setTextColor(if (s.actualTempC >= 40) Ui.tempColor(s.actualTempC) else Ui.TEXT2)
             }
         }
         if (mine && ps != null) {

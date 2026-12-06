@@ -824,5 +824,6 @@
   "Emplacements indisponibles": "Lagerorte nicht verfügbar",
   "Emplacements indisponibles : %s": "Lagerorte nicht verfügbar: %s",
   "Pas en stock": "Nicht im Vorrat",
-  "plusieurs unités en stock": "mehrere Packungen im Vorrat"
+  "plusieurs unités en stock": "mehrere Packungen im Vorrat",
+  "actuellement %s": "aktuell %s"
 }

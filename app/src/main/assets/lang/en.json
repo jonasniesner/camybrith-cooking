@@ -824,5 +824,6 @@
   "Emplacements indisponibles": "Storage places unavailable",
   "Emplacements indisponibles : %s": "Storage places unavailable: %s",
   "Pas en stock": "Not in stock",
-  "plusieurs unités en stock": "several units in stock"
+  "plusieurs unités en stock": "several units in stock",
+  "actuellement %s": "currently %s"
 }
