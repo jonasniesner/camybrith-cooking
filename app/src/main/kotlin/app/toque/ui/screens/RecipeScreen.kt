@@ -70,9 +70,10 @@ class RecipeScreen(a: MainActivity, private val recipe: Recipe) : Screen(a) {
         ImageLoader.load(img, a.app.recipes.imageFile(recipe.image), Ui.u(420))
         left.addView(header, LinearLayout.LayoutParams(Ui.MATCH, 0, 1f))
 
-        val meta = Ui.horizontal(c)
-        if (recipe.totalMinutes > 0) meta.addView(Ui.chip(c, Ui.minutes(recipe.totalMinutes), Icon.Kind.CLOCK), Ui.lp(Ui.WRAP, Ui.WRAP, r = 7))
-        if (recipe.servings > 0) meta.addView(servingsStepper(), Ui.lp(Ui.WRAP, Ui.WRAP, r = 7))
+        // Passe à la ligne plutôt que d'écraser une puce quand le sélecteur de portions prend la place.
+        val meta = app.toque.ui.FlowRow(c, Ui.u(7), Ui.u(7))
+        if (recipe.totalMinutes > 0) meta.addView(Ui.chip(c, Ui.minutes(recipe.totalMinutes), Icon.Kind.CLOCK))
+        if (recipe.servings > 0) meta.addView(servingsStepper())
         meta.addView(Ui.chip(c, when (recipe.difficulty) { 1 -> tr("Facile"); 2 -> tr("Moyen"); else -> tr("Difficile") }, Icon.Kind.STAR))
         left.addView(meta, Ui.lp(t = 12))
 
