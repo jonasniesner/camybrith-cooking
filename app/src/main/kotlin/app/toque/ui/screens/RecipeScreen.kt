@@ -249,6 +249,20 @@ class RecipeScreen(a: MainActivity, private val recipe: Recipe) : Screen(a) {
         }
     }
 
+    /** « 200 g » × 1,5 → « 300 g » (premier nombre seulement ; « 1,5 TL » → « 2,25 TL »). */
+    private fun scaleQty(qty: String, factor: Double): String {
+        if (kotlin.math.abs(factor - 1.0) < 1e-6) return qty
+        val m = Regex("""\d+(?:[.,]\d+)?""").find(qty) ?: return qty
+        val v = m.value.replace(',', '.').toDoubleOrNull() ?: return qty
+        val r = v * factor
+        val txt = when {
+            r >= 20 -> kotlin.math.round(r).toLong().toString()
+            kotlin.math.abs(r - kotlin.math.round(r)) < 0.05 -> kotlin.math.round(r).toLong().toString()
+            else -> "%.2f".format(java.util.Locale.ROOT, r).trimEnd('0').trimEnd('.').replace('.', ',')
+        }
+        return qty.replaceRange(m.range, txt)
+    }
+
     /** Détail du coût : chaque ingrédient, avec sa part de paquet et l'origine du prix. */
     private fun showCost() {
         val o = cost ?: return
@@ -262,11 +276,14 @@ class RecipeScreen(a: MainActivity, private val recipe: Recipe) : Screen(a) {
         val est = (o.optDouble("estimated_share", 0.0) * 100).toInt()
         if (est > 0) card.addView(Ui.text(c, tr("dont %d %% de prix estimés", est), 14f, Ui.TEXT2), Ui.lp(t = 2))
         val list = Ui.vertical(c)
+        // Les quantités renvoyées sont celles de la recette d'origine : on les met à l'échelle comme les coûts.
+        val base = o.optDouble("base_servings", 0.0)
+        val factor = if (base > 0) o.optDouble("servings", base) / base else 1.0
         val lines = o.optJSONArray("lines") ?: org.json.JSONArray()
         for (i in 0 until lines.length()) {
             val l = lines.getJSONObject(i)
             val row = Ui.horizontal(c, Gravity.CENTER_VERTICAL)
-            var name = "${l.optString("qty")} ${l.optString("ingredient")}"
+            var name = "${scaleQty(l.optString("qty"), factor)} ${l.optString("ingredient")}"
             if (l.optBoolean("optional")) name += " (" + tr("optionnel") + ")"
             if (l.optString("price_source") == "estimate") name += " · " + tr("estimé")
             row.addView(Ui.text(c, name, 15f, if (l.optBoolean("optional")) Ui.TEXT2 else Ui.TEXT), LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
