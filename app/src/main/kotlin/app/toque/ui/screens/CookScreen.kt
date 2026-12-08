@@ -128,6 +128,7 @@ class CookScreen(
             a.sound(app.toque.Sounds.Kind.RECIPE)
             a.toast(tr("Bon appétit !"), Ui.OK)
             recordWeighing()
+            a.app.recorder.event("cook_end", "recipe" to recipe.id, "weighed" to org.json.JSONObject(weighed as Map<*, *>))
             val duration = if (firstLaunchMs > 0) ((android.os.SystemClock.elapsedRealtime() - firstLaunchMs) / 1000).toInt() else null
             a.back()
             val scale = if (baseServings > 0 && recipe.servings > 0) recipe.servings.toDouble() / baseServings else 1.0
@@ -138,6 +139,7 @@ class CookScreen(
     private fun go(i: Int) {
         if (i < 0 || i >= recipe.steps.size) return
         recordWeighing()
+        if (i != index) a.app.recorder.event("cook_step", "recipe" to recipe.id, "from" to index + 1, "to" to i + 1, "of" to recipe.steps.size)
         index = i
         a.prefs.guidedRecipe = recipe.id
         a.prefs.guidedStep = index
@@ -206,7 +208,10 @@ class CookScreen(
     private fun recordWeighing() {
         val w = weigh ?: return
         val g = w.netGrams
-        if (g > 0) weighed[w.target.label.ifEmpty { tr("Étape %d", index + 1) }] = g
+        if (g > 0) {
+            weighed[w.target.label.ifEmpty { tr("Étape %d", index + 1) }] = g
+            a.app.recorder.event("weighed", "step" to index + 1, "label" to w.target.label, "g" to g, "target" to w.target.grams)
+        }
     }
 
     /** Ingrédient de la recette dont la quantité en grammes est celle d'une pesée. */
@@ -520,6 +525,11 @@ class CookScreen(
         val job = series ?: m.heatUpJob(tr("Étape %d · %s", first + 1, recipe.title), hotBlendConfirmed = hotBlendOk) ?: return
         val wait = if (series == null && m.waitsForHeat) m.timerFromC to m.seconds * 1000L else null
         val count = series?.phases?.size ?: 1
+        a.app.recorder.event(
+            "cook_launch", "recipe" to recipe.id, "step" to first + 1, "of" to recipe.steps.size, "phases" to count,
+            "servings" to recipe.servings, "baseServings" to baseServings, "timerFromC" to wait?.first,
+            "first" to (firstLaunchMs == 0L),
+        )
         a.prefs.guidedRecipe = recipe.id
         a.prefs.guidedStep = first
         a.prefs.guidedServings = if (recipe.servings != baseServings) recipe.servings else 0

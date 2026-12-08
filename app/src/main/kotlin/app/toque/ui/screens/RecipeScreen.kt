@@ -50,6 +50,10 @@ class RecipeScreen(a: MainActivity, private val recipe: Recipe) : Screen(a) {
     /** Liste de prélèvement Kitchen OS : null tant qu'elle n'est pas arrivée. */
     private var picking: KosPicking? = null
     private var pickingInfo = ""
+    /** Puce « ≈ 8,77 € · 4,38 €/pers. » (Kitchen OS) : cachée tant que le coût n'est pas connu. */
+    private var costChip: LinearLayout? = null
+    private var cost: org.json.JSONObject? = null
+    private var costRequest = 0
 
     override fun build(): View {
         val root = Ui.horizontal(c, Gravity.TOP)
@@ -75,6 +79,12 @@ class RecipeScreen(a: MainActivity, private val recipe: Recipe) : Screen(a) {
         if (recipe.totalMinutes > 0) meta.addView(Ui.chip(c, Ui.minutes(recipe.totalMinutes), Icon.Kind.CLOCK))
         if (recipe.servings > 0) meta.addView(servingsStepper())
         meta.addView(Ui.chip(c, when (recipe.difficulty) { 1 -> tr("Facile"); 2 -> tr("Moyen"); else -> tr("Difficile") }, Icon.Kind.STAR))
+        costChip = Ui.chip(c, "", Icon.Kind.JAR).also { chip ->
+            chip.visibility = View.GONE
+            chip.isClickable = true
+            chip.setOnClickListener { showCost() }
+            meta.addView(chip)
+        }
         left.addView(meta, Ui.lp(t = 12))
 
         // Auteur et note du site.
@@ -107,6 +117,7 @@ class RecipeScreen(a: MainActivity, private val recipe: Recipe) : Screen(a) {
         showTab(if (recipe.ingredients.isEmpty()) 1 else 0)
         refreshFavorite()
         loadPicking()
+        loadCost()
         return root
     }
 
@@ -165,6 +176,7 @@ class RecipeScreen(a: MainActivity, private val recipe: Recipe) : Screen(a) {
         servings = v
         shown = Scaling.scaled(recipe, v)
         refreshServings()
+        loadCost()
         panes.remove(0)
         panes.remove(1)
         showTab(tab)
@@ -211,6 +223,67 @@ class RecipeScreen(a: MainActivity, private val recipe: Recipe) : Screen(a) {
         box.addView(row, Ui.lp(t = 10))
         if (sub != null) box.addView(sub, Ui.lp(l = 26, t = 3))
         box.addView(Ui.divider(c), Ui.lp(Ui.MATCH, Math.max(1, Ui.u(1)), t = 10))
+    }
+
+    // ------------------------------------------------------------------ Kitchen OS : coût estimé
+
+    private fun euro(v: Double): String = java.text.NumberFormat.getCurrencyInstance(java.util.Locale.GERMANY).format(v)
+
+    /** Coût de la recette pour [servings] personnes, d'après les prix rangés dans Kitchen OS. */
+    private fun loadCost() {
+        if (!recipe.id.startsWith(KitchenOs.RECIPE_PREFIX)) return
+        val kos = a.app.kitchenOs
+        if (!kos.configured) return
+        val n = servings
+        val req = ++costRequest
+        val slug = java.net.URLEncoder.encode(KitchenOs.recipeSlug(recipe.id), "UTF-8")
+        kos.get("/api/recipes/$slug/cost?servings=$n") { r ->
+            if (req != costRequest) return@get
+            val chip = costChip ?: return@get
+            val o = r.getOrNull()?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+            cost = o
+            if (o == null || o.optDouble("total_eur", 0.0) <= 0.0) { chip.visibility = View.GONE; return@get }
+            val text = tr("≈ %s · %s/pers.", euro(o.optDouble("total_eur")), euro(o.optDouble("per_serving_eur")))
+            Ui.chipText(chip).text = if (o.optBoolean("complete", true)) text else "$text *"
+            chip.visibility = View.VISIBLE
+        }
+    }
+
+    /** Détail du coût : chaque ingrédient, avec sa part de paquet et l'origine du prix. */
+    private fun showCost() {
+        val o = cost ?: return
+        a.app.recorder.event("cost_open", "recipe" to recipe.id, "servings" to servings)
+        val card = Ui.vertical(c)
+        card.background = Ui.round(Ui.SURFACE, 26f)
+        card.setPadding(Ui.u(28), Ui.u(22), Ui.u(28), Ui.u(20))
+        card.addView(Ui.title(c, tr("Coût estimé"), 25f))
+        card.addView(Ui.text(c, tr("%s pour %d personnes · %s par personne", euro(o.optDouble("total_eur")), servings,
+            euro(o.optDouble("per_serving_eur"))), 17f, Ui.TEXT), Ui.lp(t = 6))
+        val est = (o.optDouble("estimated_share", 0.0) * 100).toInt()
+        if (est > 0) card.addView(Ui.text(c, tr("dont %d %% de prix estimés", est), 14f, Ui.TEXT2), Ui.lp(t = 2))
+        val list = Ui.vertical(c)
+        val lines = o.optJSONArray("lines") ?: org.json.JSONArray()
+        for (i in 0 until lines.length()) {
+            val l = lines.getJSONObject(i)
+            val row = Ui.horizontal(c, Gravity.CENTER_VERTICAL)
+            var name = "${l.optString("qty")} ${l.optString("ingredient")}"
+            if (l.optBoolean("optional")) name += " (" + tr("optionnel") + ")"
+            if (l.optString("price_source") == "estimate") name += " · " + tr("estimé")
+            row.addView(Ui.text(c, name, 15f, if (l.optBoolean("optional")) Ui.TEXT2 else Ui.TEXT), LinearLayout.LayoutParams(0, Ui.WRAP, 1f))
+            row.addView(Ui.text(c, euro(l.optDouble("cost_eur")), 15f, Ui.TEXT, Ui.MEDIUM))
+            list.addView(row, Ui.lp(t = 6))
+        }
+        val missing = o.optJSONArray("missing")
+        if (missing != null && missing.length() > 0) {
+            val names = (0 until missing.length()).joinToString(", ") { missing.getJSONObject(it).optString("ingredient") }
+            list.addView(Ui.text(c, "* " + tr("Sans prix : %s", names), 14f, Ui.WARN), Ui.lp(t = 10))
+        }
+        val sc = android.widget.ScrollView(c).apply { addView(list) }
+        card.addView(sc, Ui.lp(Ui.MATCH, Ui.u(300), t = 12))
+        val row = Ui.horizontal(c, Gravity.END or Gravity.CENTER_VERTICAL)
+        row.addView(Ui.button(c, tr("Fermer"), Ui.Style.PRIMARY, height = 52) { a.closeOverlay() })
+        card.addView(row, Ui.lp(t = 12))
+        a.showOverlay(card, 680)
     }
 
     // ------------------------------------------------------------------ Kitchen OS : où prendre quoi

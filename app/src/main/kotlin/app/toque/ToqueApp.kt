@@ -20,7 +20,9 @@ class ToqueApp : Application() {
         private set
     lateinit var log: Logbook
         private set
-    val machine: MachineClient by lazy { MachineClient(this) }
+    /** Enregistreur de séances (données brutes de la base, gestes) : voir [SessionRecorder]. */
+    val recorder: SessionRecorder by lazy { SessionRecorder(this) }
+    val machine: MachineClient by lazy { MachineClient(this).also { it.recorder = recorder } }
     val recipes: RecipeRepo by lazy { RecipeRepo(this) }
     val homeAssistant: HomeAssistant by lazy { HomeAssistant(this) }
     val kitchenOs: KitchenOsClient by lazy { KitchenOsClient(prefs) }
@@ -56,6 +58,7 @@ class ToqueApp : Application() {
             }
         }
         log.write("interface", "démarrage")
+        recorder.event("app_start", "version" to runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull())
         CompileGuard.check(this, log)
         TimeSync.start(this, prefs, log)
         if (prefs.editorEnabled) WebEditor.apply(this)

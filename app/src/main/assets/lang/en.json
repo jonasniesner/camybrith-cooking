@@ -827,5 +827,12 @@
   "plusieurs unités en stock": "several units in stock",
   "actuellement %s": "currently %s",
   "minuteur dès %d °C": "timer from %d °C",
-  "Montée à %d °C, puis %s": "Heating to %d °C, then %s"
+  "Montée à %d °C, puis %s": "Heating to %d °C, then %s",
+  "≈ %s · %s/pers.": "≈ %s · %s/person",
+  "Coût estimé": "Estimated cost",
+  "%s pour %d personnes · %s par personne": "%s for %d people · %s per person",
+  "dont %d %% de prix estimés": "of which %d %% from estimated prices",
+  "estimé": "estimated",
+  "Sans prix : %s": "No price: %s",
+  "optionnel": "optional"
 }

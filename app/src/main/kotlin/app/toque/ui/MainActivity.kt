@@ -90,6 +90,7 @@ class MainActivity : Activity() {
     private fun sleepScreen() {
         if (sleeping) return
         sleeping = true
+        app.recorder.event("sleep")
         app.log.write("veille", "écran éteint après ${prefs.screenSleepMin} min")
         sleepView.visibility = View.VISIBLE
         sleepView.bringToFront()
@@ -111,6 +112,7 @@ class MainActivity : Activity() {
             app.log.write("veille", if (sleeping) "réveil : $why" else "activité : $why")
         }
         if (!sleeping) return
+        app.recorder.event("wake", "why" to why)
         sleeping = false
         sleepView.visibility = View.GONE
         KnobLight.stop()
@@ -140,6 +142,9 @@ class MainActivity : Activity() {
             return true
         }
         noteActivity()
+        if (ev.actionMasked == MotionEvent.ACTION_UP) {
+            try { app.recorder.tap(window.decorView, ev.rawX, ev.rawY, screenName()) } catch (_: Throwable) {}
+        }
         return super.dispatchTouchEvent(ev)
     }
     private var unsubscribe: (() -> Unit)? = null
@@ -376,6 +381,8 @@ class MainActivity : Activity() {
         main.removeCallbacks(themeCheck)
         main.removeCallbacks(sleepCheck)
         wakeScreen("appli en arrière-plan")
+        app.recorder.event("app_background")
+        app.recorder.flush()
         KnobLight.release()
         super.onStop()
     }
@@ -470,12 +477,17 @@ class MainActivity : Activity() {
         topBar.visibility = if (s.showTopBar) View.VISIBLE else View.GONE
         topBar.setTitle(s.title, s.subtitle, stack.size > 1)
         rail.select(stack.firstOrNull()?.section)
+        app.recorder.cooking = s is app.toque.ui.screens.CookScreen
+        app.recorder.event("screen", "screen" to s.javaClass.simpleName, "title" to s.title, "sub" to s.subtitle.ifEmpty { null }, "depth" to stack.size)
         s.onShow()
         s.onSnapshot(snapshot)
     }
 
     fun refreshTitle() {
-        current?.let { topBar.setTitle(it.title, it.subtitle, stack.size > 1) }
+        current?.let {
+            topBar.setTitle(it.title, it.subtitle, stack.size > 1)
+            app.recorder.event("title", "screen" to it.javaClass.simpleName, "title" to it.title, "sub" to it.subtitle.ifEmpty { null })
+        }
     }
 
     override fun onBackPressed() {
@@ -496,6 +508,7 @@ class MainActivity : Activity() {
             return true
         }
         noteActivity()
+        if (event.action == KeyEvent.ACTION_DOWN) app.recorder.event("key", "code" to event.keyCode, "screen" to screenName())
         // Un minuteur sonne : l'appui sur la molette l'arrête, où que l'on soit.
         if (Timers.set.ringing.isNotEmpty() && event.action == KeyEvent.ACTION_DOWN && isKnobPress(event.keyCode)) {
             stopRinging()
@@ -538,6 +551,7 @@ class MainActivity : Activity() {
             val now = System.currentTimeMillis()
             if (v != 0f && now - lastKnobMs > 40) {
                 lastKnobMs = now
+                app.recorder.event("knob", "d" to if (v > 0) 1 else -1, "screen" to screenName())
                 if (current?.onKnob(if (v > 0) 1 else -1) == true) return true
             }
         }
@@ -646,6 +660,7 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------------ dialogues et messages
 
     fun toast(message: String, color: Int = Ui.TEXT) {
+        app.recorder.event("toast", "msg" to message)
         toastView?.let { root.removeView(it) }
         val t = Ui.horizontal(this, Gravity.CENTER_VERTICAL)
         t.setPadding(Ui.u(20), Ui.u(13), Ui.u(24), Ui.u(13))
@@ -673,6 +688,8 @@ class MainActivity : Activity() {
             }
         }, 3_200)
     }
+
+    private fun screenName(): String = current?.javaClass?.simpleName ?: ""
 
     fun refusal(v: Verdict) {
         if (!v.ok) toast(v.message, Ui.WARN)
@@ -703,6 +720,7 @@ class MainActivity : Activity() {
     /** Dialogue de confirmation. */
     fun confirm(title: String, message: String, yes: String, no: String = tr("Annuler"),
                 danger: Boolean = false, icon: Icon.Kind = Icon.Kind.WARNING, onYes: () -> Unit) {
+        app.recorder.event("dialog", "title" to title, "msg" to message.take(200))
         val card = Ui.vertical(this)
         card.background = Ui.round(Ui.SURFACE, 26f)
         card.setPadding(Ui.u(28), Ui.u(24), Ui.u(28), Ui.u(22))
@@ -725,6 +743,7 @@ class MainActivity : Activity() {
 
     /** Dialogue d'information (un seul bouton OK). */
     fun infoDialog(title: String, message: String, ok: String = "OK", icon: Icon.Kind = Icon.Kind.STEAM) {
+        app.recorder.event("dialog", "title" to title, "msg" to message.take(200))
         val card = Ui.vertical(this)
         card.background = Ui.round(Ui.SURFACE, 26f)
         card.setPadding(Ui.u(28), Ui.u(24), Ui.u(28), Ui.u(22))

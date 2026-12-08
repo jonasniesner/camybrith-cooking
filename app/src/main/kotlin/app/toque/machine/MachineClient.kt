@@ -31,6 +31,8 @@ class MachineClient(private val context: Context) {
         private set
     val connected: Boolean get() = service != null
 
+    /** Enregistreur de séances (interface seulement). */
+    var recorder: app.toque.SessionRecorder? = null
     private val snapshotListeners = ArrayList<(Snapshot) -> Unit>()
     private val eventListeners = ArrayList<(MachineEvent) -> Unit>()
     private val pending = HashMap<Int, (Verdict) -> Unit>()
@@ -63,12 +65,14 @@ class MachineClient(private val context: Context) {
         when (msg.what) {
             Ipc.SNAPSHOT -> {
                 snapshot = Ipc.bundleToSnapshot(msg.data)
+                recorder?.snapshot(snapshot)
                 for (l in ArrayList(snapshotListeners)) l(snapshot)
             }
             Ipc.EVENT -> {
                 val type = try { EventType.valueOf(msg.data.getString("type") ?: "") } catch (_: Exception) { null }
                 if (type != null) {
                     val e = MachineEvent(type, msg.data.getString("message") ?: "")
+                    recorder?.event("event", "type" to type.name, "msg" to e.message.ifEmpty { null })
                     for (l in ArrayList(eventListeners)) l(e)
                 }
             }
@@ -95,6 +99,7 @@ class MachineClient(private val context: Context) {
 
         override fun onServiceDisconnected(name: ComponentName?) {
             service = null
+            recorder?.event("pilot_disconnected")
             snapshot = snapshot.copy(link = LinkState.OFFLINE, transportUp = false)
             for (l in ArrayList(snapshotListeners)) l(snapshot)
             // Android relance le service (START_STICKY) et rétablit la liaison tout seul.
@@ -142,7 +147,10 @@ class MachineClient(private val context: Context) {
         return { eventListeners -= l }
     }
 
-    private fun sendRaw(what: Int, data: Bundle?, cb: ((Verdict) -> Unit)?) {
+    private fun sendRaw(what: Int, data: Bundle?, callback: ((Verdict) -> Unit)?) {
+        val rec = recorder
+        if (rec != null && what != Ipc.READ_LOG) rec.command(what, data)
+        val cb: ((Verdict) -> Unit)? = if (rec == null || callback == null) callback else { v -> rec.reply(what, v); callback(v) }
         val s = service
         if (s == null) {
             cb?.let { c -> main.post { c(Verdict.refuse("ipc", tr("Service machine indisponible, nouvelle tentative…"))) } }

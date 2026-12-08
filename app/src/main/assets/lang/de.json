@@ -827,5 +827,12 @@
   "plusieurs unités en stock": "mehrere Packungen im Vorrat",
   "actuellement %s": "aktuell %s",
   "minuteur dès %d °C": "Timer ab %d °C",
-  "Montée à %d °C, puis %s": "Aufheizen auf %d °C, dann %s"
+  "Montée à %d °C, puis %s": "Aufheizen auf %d °C, dann %s",
+  "≈ %s · %s/pers.": "≈ %s · %s/Person",
+  "Coût estimé": "Geschätzte Kosten",
+  "%s pour %d personnes · %s par personne": "%s für %d Personen · %s pro Person",
+  "dont %d %% de prix estimés": "davon %d %% aus geschätzten Preisen",
+  "estimé": "geschätzt",
+  "Sans prix : %s": "Ohne Preis: %s",
+  "optionnel": "optional"
 }

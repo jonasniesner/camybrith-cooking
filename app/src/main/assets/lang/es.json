@@ -827,5 +827,12 @@
   "plusieurs unités en stock": "varias unidades en stock",
   "actuellement %s": "ahora %s",
   "minuteur dès %d °C": "temporizador desde %d °C",
-  "Montée à %d °C, puis %s": "Calentando a %d °C, luego %s"
+  "Montée à %d °C, puis %s": "Calentando a %d °C, luego %s",
+  "≈ %s · %s/pers.": "≈ %s · %s/persona",
+  "Coût estimé": "Coste estimado",
+  "%s pour %d personnes · %s par personne": "%s para %d personas · %s por persona",
+  "dont %d %% de prix estimés": "de ello %d %% con precios estimados",
+  "estimé": "estimado",
+  "Sans prix : %s": "Sin precio: %s",
+  "optionnel": "opcional"
 }
