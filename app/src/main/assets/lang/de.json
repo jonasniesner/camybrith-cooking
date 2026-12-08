@@ -827,7 +827,5 @@
   "plusieurs unités en stock": "mehrere Packungen im Vorrat",
   "actuellement %s": "aktuell %s",
   "minuteur dès %d °C": "Timer ab %d °C",
-  "Montée à %d °C, puis %s": "Aufheizen auf %d °C, dann %s",
-  "dès %d °C": "ab %d °C",
-  "Minuteur": "Timer"
+  "Montée à %d °C, puis %s": "Aufheizen auf %d °C, dann %s"
 }

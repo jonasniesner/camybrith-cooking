@@ -58,6 +58,12 @@ class CookScreen(
     private var firstLaunchMs = 0L
     private val done = HashSet<Int>()
     private var launchedStep = -1
+    /**
+     * Étape « minuteur dès X °C » en cours de montée : température à atteindre et durée de l'étape.
+     * Le programme part avec une durée allongée ; à la température, on la ramène à écoulé + durée.
+     */
+    private var heatWait: Pair<Int, Long>? = null
+    private var heatAdjusting = false
     /** Étapes couvertes par le programme lancé (plusieurs quand elles sont enchaînées). */
     private var launchedCount = 1
     /** Dernière phase de la série vue à l'écran (on ne suit que les changements de phase). */
@@ -384,9 +390,9 @@ class CookScreen(
             if (m.program == StepProgram.TURBO) {
                 line(Icon.Kind.BOLT, tr("Impulsions"), if (m.pulses > 0) "× ${m.pulses}" else tr("au besoin"))
             } else {
-                line(Icon.Kind.CLOCK, tr("Durée"), Ui.duration(m.seconds))
-                // Le temps ne compte qu'une fois le bol chaud : le dire avant le départ.
-                if (m.waitsForHeat) line(Icon.Kind.TIMER, tr("Minuteur"), tr("dès %d °C", m.timerFromC), Ui.tempColor(m.timerFromC))
+                // Le temps ne compte qu'une fois le bol chaud : le dire sous la durée, sans ligne de plus.
+                val from = if (m.waitsForHeat) Ui.text(c, tr("minuteur dès %d °C", m.timerFromC), 14.5f, Ui.tempColor(m.timerFromC), Ui.MEDIUM) else null
+                line(Icon.Kind.CLOCK, tr("Durée"), Ui.duration(m.seconds), under = from)
                 if (m.program == StepProgram.MANUAL) {
                     val actual = if (m.tempC > 0) Ui.text(c, "", 14.5f, Ui.TEXT2, Ui.MEDIUM).apply { visibility = View.GONE } else null
                     actualTemp = actual
@@ -511,7 +517,8 @@ class CookScreen(
         val first = index
         val m = recipe.steps[first].machine ?: return
         val series = series(first)
-        val job = series ?: m.toJob(tr("Étape %d · %s", first + 1, recipe.title), hotBlendConfirmed = hotBlendOk) ?: return
+        val job = series ?: m.heatUpJob(tr("Étape %d · %s", first + 1, recipe.title), hotBlendConfirmed = hotBlendOk) ?: return
+        val wait = if (series == null && m.waitsForHeat) m.timerFromC to m.seconds * 1000L else null
         val count = series?.phases?.size ?: 1
         a.prefs.guidedRecipe = recipe.id
         a.prefs.guidedStep = first
@@ -522,6 +529,8 @@ class CookScreen(
                 launchedStep = first
                 launchedCount = count
                 seenPhase = 0
+                heatWait = wait
+                heatAdjusting = false
             }
         }
     }
@@ -585,6 +594,19 @@ class CookScreen(
                 return
             }
         }
+        heatWait?.let { (untilC, holdMs) ->
+            if (!running || s.state == JobState.FINISHED || s.state == JobState.ABORTED) {
+                heatWait = null
+            } else if (!heatAdjusting && s.state == JobState.RUNNING && s.hasSample && s.actualTempC >= untilC) {
+                // Bol à température : le temps de l'étape commence maintenant.
+                heatAdjusting = true
+                a.machine.adjust(totalMs = s.elapsedMs + holdMs) { v ->
+                    heatAdjusting = false
+                    heatWait = null
+                    if (!v.ok) a.refusal(v)
+                }
+            }
+        }
         val m = recipe.steps.getOrNull(index)?.machine ?: return
         val mine = running && index >= launchedStep && index < launchedStep + launchedCount
         val ps = panelState
@@ -616,8 +638,7 @@ class CookScreen(
             ps.text = when (s.state) {
                 JobState.RUNNING, JobState.STARTING -> when {
                     s.preheating && s.preheatRemainingMs > 0L -> tr("Préchauffage… reste %s", Ui.clock(s.preheatRemainingMs))
-                    s.preheating && m.waitsForHeat ->
-                        tr("Montée à %d °C, puis %s", m.timerFromC, Ui.clock(m.seconds * 1000L))
+                    heatWait != null -> tr("Montée à %d °C, puis %s", heatWait!!.first, Ui.clock(heatWait!!.second))
                     s.preheating -> tr("Préchauffage…")
                     else -> tr("En cours… reste %s", Ui.clock(s.remainingMs))
                 }
@@ -639,6 +660,7 @@ class CookScreen(
             val finished = launchedStep + launchedCount - 1
             for (k in launchedStep..finished) done += k
             launchedStep = -1
+            heatWait = null
             launchedCount = 1
             if (index != finished) go(finished)
             // Étapes non réunissables en un programme (vapeur puis réglage…) : la suivante part seule.

@@ -68,8 +68,26 @@ data class StepMachine(
     /** Mode manuel chauffé : le minuteur démarre quand le bol atteint cette température (°C), 0 = tout de suite. */
     val timerFromC: Int = 0,
 ) {
-    /** Le minuteur attend que le bol soit chaud. */
+    /** Le minuteur attend que le bol soit chaud (géré par l'écran de cuisson, voir [heatUpJob]). */
     val waitsForHeat: Boolean get() = program == StepProgram.MANUAL && tempC > 0 && timerFromC > 0
+
+    /**
+     * Programme de départ d'une étape « minuteur dès X °C » : même réglage, durée allongée de
+     * [HEAT_UP_MAX_MS] pour la montée en température. L'écran de cuisson ramène la durée à
+     * « écoulé + durée de l'étape » dès que le bol atteint [timerFromC] ; s'il ne l'atteint
+     * jamais, l'étape s'arrête d'elle-même au bout de la durée allongée.
+     */
+    fun heatUpJob(label: String, hotBlendConfirmed: Boolean = false): JobSpec? {
+        val j = toJob(label, hotBlendConfirmed) ?: return null
+        if (!waitsForHeat) return j
+        val total = j.totalMs + HEAT_UP_MAX_MS
+        return j.copy(totalMs = total, phases = j.phases.map { it.copy(durationMs = total) })
+    }
+
+    companion object {
+        /** Montée en température prévue au plus pour une étape « minuteur dès X °C ». */
+        const val HEAT_UP_MAX_MS = 15 * 60_000L
+    }
 
     /** Niveau dans la table du robot piloté (les recettes sont en °C). */
     val temperatureLevel: Int get() = TemperatureTable.current.levelAtMost(tempC)
@@ -103,7 +121,7 @@ data class StepMachine(
                 speed, temperatureLevel,
                 if (reverse) Direction.COUNTER_CLOCKWISE else Direction.CLOCKWISE,
                 ms, accessory, hotBlendConfirmed, label,
-            ).let { if (waitsForHeat) it.copy(preheat = true, preheatDurationMs = 0L, preheatUntilC = timerFromC) else it }
+            )
             StepProgram.KNEAD -> Programs.knead(ms).copy(label = label)
             StepProgram.STEAM -> Programs.steam(ms).copy(label = label)
             StepProgram.TOAST -> (if (tempC > 0) Programs.toast(ms, temperatureLevel) else Programs.toast(ms)).copy(label = label)

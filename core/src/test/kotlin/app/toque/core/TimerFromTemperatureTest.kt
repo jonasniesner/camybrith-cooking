@@ -1,8 +1,6 @@
 package app.toque.core
 
 import app.toque.core.kitchenos.KitchenOs
-import app.toque.core.machine.EventType
-import app.toque.core.machine.JobState
 import app.toque.core.machine.TemperatureTable
 import app.toque.core.recipes.StepMachine
 import app.toque.core.recipes.StepProgram
@@ -25,39 +23,17 @@ class TimerFromTemperatureTest {
     @Test fun kitchenOsParamBecomesTimerFromTemperature() {
         val (m, _) = KitchenOs.machine(mapOf("time_s" to 120, "temp_c" to 100, "speed" to 1, "reverse" to true, "timer_from_c" to 90))
         assertEquals(90L, m!!["timerFromC"])
-        val job = step.toJob("x")!!
-        assertTrue(job.preheat)
-        assertEquals(90, job.preheatUntilC)
-        assertEquals(120_000L, job.totalMs)
+        assertTrue(step.waitsForHeat)
         assertTrue(step.summary.contains("90 °C"))
-        // Sans l'option : rien ne change.
-        assertEquals(0, step.copy(timerFromC = 0).toJob("x")!!.preheatUntilC)
-        assertFalse(step.copy(timerFromC = 0).toJob("x")!!.preheat)
+        assertFalse(step.copy(tempC = 0).waitsForHeat)
     }
 
-    @Test fun timerStartsOnlyOnceTheBowlIsHot() {
-        val b = SmartBench().ready()
-        assertTrue(b.c.startJob(step.toJob("Sauce")!!).ok)
-        b.step(60_000)
-        assertTrue("monte en température", b.snap.preheating)
-        assertEquals("minuteur figé", 0L, b.c.elapsedMs)
-        b.step(6 * 60_000L)
-        assertFalse("bol chaud : ${b.board.modelTemperature}", b.snap.preheating)
-        assertTrue(b.events.any { it.type == EventType.PREHEAT_DONE })
-        assertTrue("minuteur parti", b.c.elapsedMs > 0)
-        b.step(3 * 60_000L)
-        assertEquals(JobState.FINISHED.name, b.snap.jobState)
-        assertEquals("", b.snap.faultCode)
-    }
-
-    @Test fun alreadyHotStartsTheTimerAtOnce() {
-        val b = SmartBench()
-        b.board.startTemperature = 95.0
-        b.board.reset()
-        b.ready()
-        assertTrue(b.c.startJob(step.toJob("Sauce")!!).ok)
-        b.step(2_000)
-        assertFalse(b.snap.preheating)
-        assertEquals(120, b.last().seconds)
+    @Test fun heatUpJobLeavesRoomForHeating() {
+        val j = step.heatUpJob("x")!!
+        assertEquals(120_000L + StepMachine.HEAT_UP_MAX_MS, j.totalMs)
+        assertEquals(j.totalMs, j.phases.single().durationMs)
+        assertTrue(app.toque.core.machine.SafetyPolicy.checkJob(j, null).isEmpty())
+        // Sans l'option : le programme habituel.
+        assertEquals(120_000L, step.copy(timerFromC = 0).heatUpJob("x")!!.totalMs)
     }
 }
